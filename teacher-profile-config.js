@@ -269,11 +269,86 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
     "name": "Dario",
     "teacherType": "native",
     "keywords": ["🇺🇸", "중급/고급", "영어·스페인어 유창", "다국어 학습 경험", "언어 학습 열정"]
+  },
+  "teacher:doyeon": {
+    "name": "Doyeon",
+    "aliases": ["Doyeon Kim", "김도연"],
+    "teacherType": "korean",
+    "keywords": ["🇰🇷", "초급/중급", "편안한 수업", "발음 교정", "영어 자신감 향상"]
+  },
+  "teacher:wonik": {
+    "name": "Wonik",
+    "aliases": ["WonikGalebCho", "Galeb", "원익"],
+    "teacherType": "korean",
+    "keywords": ["🇰🇷", "초급/중급", "실생활 영어", "친근한 대화", "한국어 가능"],
+    "languages": ["en", "ko"]
+  },
+  "teacher:seohyun": {
+    "name": "Seohyun Kim",
+    "aliases": ["Seohyun", "김서현"],
+    "keywords": ["초급/중급", "일상 회화", "발음 연습", "의견 표현"]
   }
 };
 window.nadoTeacherProfile = function(teacher) {
+  if (!teacher) return {};
   const profiles = window.NADO_TEACHER_PROFILE_CONFIG;
-  if (profiles[teacher.profilePhotoPath]) return profiles[teacher.profilePhotoPath];
-  const name = String(teacher.name || teacher.displayName || '').trim().toLowerCase().split(/\s+/)[0];
-  return Object.values(profiles).find(profile => profile.name.toLowerCase() === name) || {};
+  const photo = teacher.profilePhotoPath || teacher.photoPath || teacher.profile_photo_path;
+  if (photo && Object.prototype.hasOwnProperty.call(profiles, photo)) return profiles[photo];
+  const normalize = value => String(value || '').trim().toLowerCase();
+  const name = normalize(teacher.name || teacher.displayName || teacher.display_name);
+  if (!name) return {};
+  const list = Object.values(profiles);
+  const names = profile => [profile.name, ...(profile.aliases || [])].map(normalize);
+  return list.find(profile => names(profile).includes(name))
+    || list.find(profile => names(profile).some(value => value && value.split(/\s+/)[0] === name.split(/\s+/)[0]))
+    || {};
 };
+
+// Render flags as self-contained vector graphics, not OS-dependent emoji glyphs.
+(function () {
+  const stars = Array.from({length: 9}, (_, row) =>
+    Array.from({length: row % 2 ? 5 : 6}, (_, column) => {
+      const x = (row % 2 ? 5.1 : 2.55) + column * 5.1;
+      const y = 1.56 + row * 2.72;
+      const points = Array.from({length: 10}, (_, index) => {
+        const angle = -Math.PI / 2 + index * Math.PI / 5;
+        const radius = index % 2 ? 0.49 : 1.17;
+        return (x + Math.cos(angle) * radius).toFixed(2) + ',' + (y + Math.sin(angle) * radius).toFixed(2);
+      }).join(' ');
+      return '<polygon points="' + points + '" fill="#fff"/>';
+    }).join('')
+  ).join('');
+  const stripes = Array.from({length: 7}, (_, index) =>
+    '<rect y="' + (index * 80 / 13) + '" width="76" height="' + (40 / 13) + '" fill="#b22234"/>'
+  ).join('');
+  const trigrams = [
+    [9.5, 6.5, -56.31, [1,1,1]], [50.5, 6.5, 56.31, [0,1,0]],
+    [9.5, 33.5, 56.31, [1,0,1]], [50.5, 33.5, -56.31, [0,0,0]]
+  ].map(([x,y,angle,rows]) =>
+    '<g transform="translate('+x+' '+y+') rotate('+angle+')" fill="#000">' +
+    rows.map((solid,index) => {
+      const y = -3.6 + index * 2.4;
+      return solid
+        ? '<rect x="-5.5" y="'+y+'" width="11" height="1.6"/>'
+        : '<rect x="-5.5" y="'+y+'" width="4.8" height="1.6"/><rect x="0.7" y="'+y+'" width="4.8" height="1.6"/>';
+    }).join('') + '</g>'
+  ).join('');
+  const spokes = Array.from({length:24}, (_, index) => {
+    const angle = index * Math.PI / 12;
+    return '<path d="M30 20 L'+(30+4.95*Math.cos(angle)).toFixed(2)+' '+(20+4.95*Math.sin(angle)).toFixed(2)+'"/>';
+  }).join('');
+  const flags = Object.freeze({
+    '🇺🇸': {label:'미국', viewBox:'0 0 76 40', body:'<rect width="76" height="40" fill="#fff"/>'+stripes+'<rect width="30.4" height="'+(280/13)+'" fill="#3c3b6e"/>'+stars},
+    '🇰🇷': {label:'한국', viewBox:'0 0 60 40', body:'<rect width="60" height="40" fill="#fff"/><g transform="rotate(33.69 30 20)"><circle cx="30" cy="20" r="10" fill="#0047a0"/><path d="M20 20 A10 10 0 0 1 40 20 A5 5 0 0 1 30 20 A5 5 0 0 0 20 20Z" fill="#cd2e3a"/></g>'+trigrams},
+    '🇮🇳': {label:'인도', viewBox:'0 0 60 40', body:'<rect width="60" height="40" fill="#fff"/><rect width="60" height="13.3334" fill="#ff9933"/><rect y="26.6666" width="60" height="13.3334" fill="#138808"/><g stroke="#000080" stroke-width=".48" fill="none"><circle cx="30" cy="20" r="5.15"/>'+spokes+'</g><circle cx="30" cy="20" r=".8" fill="#000080"/>'},
+    '🇷🇺': {label:'러시아', viewBox:'0 0 60 40', body:'<rect width="60" height="40" fill="#fff"/><rect y="13.3333" width="60" height="13.3334" fill="#0039a6"/><rect y="26.6666" width="60" height="13.3334" fill="#d52b1e"/>'}
+  });
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));
+  window.nadoTeacherTagMarkup = function(tag) {
+    const flag = Object.prototype.hasOwnProperty.call(flags, tag) ? flags[tag] : null;
+    if (!flag) return '<span>'+escape(tag)+'</span>';
+    return '<span class="teacher-category-flag" role="img" aria-label="'+flag.label+'" style="display:inline-flex;align-items:center;flex:0 0 auto;background:transparent;border:0;padding:0;box-shadow:none;">'
+      +'<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+flag.viewBox+'" width="30" height="20" aria-hidden="true" focusable="false" style="display:block;max-width:none;border-radius:2px;">'
+      +flag.body+'</svg></span>';
+  };
+})();

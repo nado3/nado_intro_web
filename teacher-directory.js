@@ -1190,7 +1190,7 @@
   }
 
   function teacherSummaryMarkup(teacher,index,recommendation=false) {
-    const tags=(global.nadoTeacherProfile?.(teacher).keywords||teacher.tags||[]).map(tag=>`<span${["🇰🇷", "🇺🇸", "🇮🇳", "🇷🇺"].includes(tag) ? ' class="teacher-category-flag" role="img" aria-label="' + ({"🇰🇷":"한국", "🇺🇸":"미국", "🇮🇳":"인도", "🇷🇺":"러시아"}[tag]) + '"' : ""}>${escapeHtml(tag)}</span>`).join('');
+    const tags = (global.nadoTeacherProfile?.(teacher)?.keywords || teacher.tags || []).map(tag => global.nadoTeacherTagMarkup?.(tag) || `<span>${escapeHtml(tag)}</span>`).join('');
     return `<button type="button" class="teacher-summary-card" ${recommendation?'data-related-teacher="'+index+'"':'data-teacher-open aria-haspopup="dialog" aria-controls="teacherProfileDialog"'} aria-label="${escapeHtml(teacher.name)} 선생님 자세히 보기">
       ${avatarMarkup(teacher,false)}<span class="teacher-summary-copy"><strong>${escapeHtml(teacher.name)}</strong><span class="teacher-summary-school">${escapeHtml(teacher.school)}</span><span class="teacher-summary-major">${escapeHtml(teacher.major)}</span><span class="teacher-summary-tags">${tags}</span></span><span class="teacher-summary-arrow" aria-hidden="true">›</span></button>`;
   }
@@ -1778,7 +1778,7 @@
             ${major}${school}
             ${badgesMarkup(teacher)}
             ${languagesMarkup(teacher, true)}
-            <div class="teacher-summary-tags teacher-dialog-keywords" aria-label="선생님 키워드">${(global.nadoTeacherProfile?.(teacher).keywords || teacher.tags || []).map(tag=>`<span${["🇰🇷", "🇺🇸", "🇮🇳", "🇷🇺"].includes(tag) ? ' class="teacher-category-flag" role="img" aria-label="' + ({"🇰🇷":"한국", "🇺🇸":"미국", "🇮🇳":"인도", "🇷🇺":"러시아"}[tag]) + '"' : ""}>${escapeHtml(tag)}</span>`).join('')}</div>
+            <div class="teacher-summary-tags teacher-dialog-keywords" aria-label="선생님 키워드">${(global.nadoTeacherProfile?.(teacher)?.keywords || teacher.tags || []).map(tag => global.nadoTeacherTagMarkup?.(tag) || `<span>${escapeHtml(tag)}</span>`).join('')}</div>
           </div>
         </div>
         <section class="teacher-introduction"${translatedBio ? ' role="button" tabindex="0" aria-pressed="false" aria-label="자기소개 한국어로 보기"' : ''}><div class="bio-heading"><h3>자기소개</h3>${translatedBio ? '<span class="bio-language-hint">눌러서 한국어로 보기</span>' : ''}</div><p class="teacher-dialog-description" id="teacherDialogDescription" lang="en">${escapeHtml(description)}</p></section>
