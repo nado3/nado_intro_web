@@ -309,7 +309,7 @@ window.nadoTeacherProfile = function(teacher) {
   const stars = Array.from({length: 9}, (_, row) =>
     Array.from({length: row % 2 ? 5 : 6}, (_, column) => {
       const x = (row % 2 ? 5.1 : 2.55) + column * 5.1;
-      const y = 1.56 + row * 2.72;
+      const y = 1.36 + row * 2.35;
       const points = Array.from({length: 10}, (_, index) => {
         const angle = -Math.PI / 2 + index * Math.PI / 5;
         const radius = index % 2 ? 0.49 : 1.17;
