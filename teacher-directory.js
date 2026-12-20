@@ -934,24 +934,29 @@
     const fallback = remote && local && remote !== local ? local : '';
     const initial = escapeHtml((teacher.name || 'T').charAt(0).toUpperCase());
     return `<span class="directory-teacher-avatar${large ? ' directory-teacher-avatar--large' : ''}">
-      ${initialUrl ? `<img src="${escapeHtml(initialUrl)}" data-photo-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(teacher.name)} 선생님 프로필 사진" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      ${initialUrl ? `<img data-photo-src="${escapeHtml(initialUrl)}" data-photo-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(teacher.name)} 선생님 프로필 사진" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}
       <span class="directory-teacher-avatar__initial"${initialUrl ? ' hidden' : ''}>${initial}</span>
     </span>`;
   }
 
-  function bindPhotoFallbacks(scope) {
-    scope.querySelectorAll('.directory-teacher-avatar img').forEach(image => {
+  function loadDirectoryPhotos(scope, size) {
+    scope.querySelectorAll('.directory-teacher-avatar img[data-photo-src]').forEach(image => {
+      const { photoSrc, photoFallback } = image.dataset;
+      const photos = global.NADO_PHOTOS;
+      let fallback = photos?.load ? '' : photoFallback;
       image.addEventListener('error', () => {
-        const fallback = image.dataset.photoFallback;
         if (fallback) {
-          image.dataset.photoFallback = '';
           image.src = fallback;
+          fallback = '';
           return;
         }
         image.hidden = true;
         const initial = image.parentElement.querySelector('.directory-teacher-avatar__initial');
         if (initial) initial.hidden = false;
       });
+      // Set src only after choosing the thumbnail, so the browser never preloads the original.
+      if (photos?.load) photos.load(image, photoSrc, size, photoFallback);
+      else image.src = photoSrc;
     });
   }
 
@@ -1285,7 +1290,7 @@
       return;
     }
     grid.innerHTML = state.teachers.map((teacher, index) => teacherCardMarkup(teacher, index, source)).join('');
-    bindPhotoFallbacks(grid);
+    loadDirectoryPhotos(grid, 400);
     if (requestedTeacher) {
       const target = state.teachers.findIndex(teacher => teacher.name === requestedTeacher || teacher.id === requestedTeacher);
       if (target >= 0) {
@@ -1812,7 +1817,7 @@
       });
     }
     bindProfileRegions(teacher);
-    bindPhotoFallbacks(dialogContent);
+    loadDirectoryPhotos(dialogContent, 800);
     dialogSurface.scrollTop = 0;
     document.body.classList.add('teacher-dialog-open');
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();

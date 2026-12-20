@@ -284,6 +284,13 @@
     const toggleLabel = heroRight.querySelector('[data-home-hero-marquee-label]');
     if (!track || !firstGroup) return;
 
+    const viewport = track.parentElement;
+    const photos = [...track.querySelectorAll('[data-homepage-teacher-photo]')];
+    let viewportWidth = 0;
+    let scrollLeft = 0;
+    let inView = !window.IntersectionObserver;
+    let pageActive = true;
+    const isVisible = () => pageActive && inView && !document.hidden;
     let x = 0;
     let groupWidth = 0;
     let dragging = false;
@@ -307,9 +314,32 @@
       while (x >= 0) x -= groupWidth;
       while (x < -groupWidth) x += groupWidth;
     };
-    const renderTrack = () => { track.style.transform = `translate3d(${x}px,0,0)`; };
+    // Each group ends with a full gap. The avatar sits within the middle
+    // half of each card, so a sliver of the next card doesn't load a photo.
+    let movingRight = true;
+    let lastStart = -1;
+    let lastEnd = -1;
+    const loadNearbyPhotos = () => {
+      if (!isVisible() || !groupWidth || !viewportWidth || !photos.length) return;
+      const step = groupWidth / sourceCards.length;
+      const start = Math.floor((scrollLeft - x) / step + .25) - (movingRight ? 1 : 0);
+      const end = Math.floor((scrollLeft - x + viewportWidth) / step - .25) + (movingRight ? 0 : 1);
+      if (start === lastStart && end === lastEnd) return;
+      lastStart = start;
+      lastEnd = end;
+      for (let i = start; i <= end; i++) {
+        const photo = photos[(i + photos.length) % photos.length];
+        window.NADOLoadHomeTeacherPhoto?.(photo);
+      }
+    };
+    const renderTrack = () => {
+      track.style.transform = `translate3d(${x}px,0,0)`;
+      loadNearbyPhotos();
+    };
     const measure = () => {
       groupWidth = firstGroup.getBoundingClientRect().width;
+      viewportWidth = viewport.clientWidth;
+      scrollLeft = viewport.scrollLeft;
       if (!groupWidth) return;
       if (!Number.isFinite(x) || x === 0) x = -groupWidth;
       normalizeX();
@@ -322,19 +352,32 @@
       const step = (firstCard?.getBoundingClientRect().width || 0) + gap;
       if (!step) return;
       userPaused = true;
+      movingRight = direction > 0;
       x += direction * step;
       normalizeX();
       renderTrack();
       renderToggle();
+      syncPlayback();
     };
     const animate = now => {
-      const dt = Math.min((now - lastFrame) / 1000, .05);
+      if (!isVisible() || userPaused) return;
+      // A frame timestamp may precede performance.now() during startup or restore.
+      const dt = Math.max(0, Math.min((now - lastFrame) / 1000, .05));
       lastFrame = now;
-      if (!dragging && groupWidth && !userPaused && !document.querySelector("dialog[open]") && !track.contains(document.activeElement) && !track.matches(":hover")) {
+      if (!dragging && groupWidth && !document.querySelector("dialog[open]") && !track.contains(document.activeElement) && !track.matches(":hover")) {
+        movingRight = true;
         x += pixelsPerSecond() * dt;
         normalizeX();
         renderTrack();
       }
+      animationFrame = requestAnimationFrame(animate);
+    };
+    const syncPlayback = () => {
+      cancelAnimationFrame(animationFrame);
+      if (!isVisible()) return;
+      measure();
+      if (userPaused) return;
+      lastFrame = performance.now();
       animationFrame = requestAnimationFrame(animate);
     };
 
@@ -352,6 +395,7 @@
       const dx = event.clientX - lastPointerX;
       lastPointerX = event.clientX;
       dragDistance += Math.abs(dx);
+      if (dx) movingRight = dx > 0;
       x += dx;
       normalizeX();
       renderTrack();
@@ -381,6 +425,7 @@
     toggle?.addEventListener('click', () => {
       userPaused = !userPaused;
       renderToggle();
+      syncPlayback();
     });
     previous?.addEventListener('click', () => moveOneCard(1));
     next?.addEventListener('click', () => moveOneCard(-1));
@@ -388,17 +433,32 @@
       if (!event.matches) return;
       userPaused = true;
       renderToggle();
+      syncPlayback();
     };
     reducedMotion.addEventListener?.('change', handleReducedMotion);
     window.addEventListener('resize', measure, { passive:true });
-
-    requestAnimationFrame(() => {
-      measure();
-      renderToggle();
-      lastFrame = performance.now();
-      animationFrame = requestAnimationFrame(animate);
+    viewport.addEventListener('scroll', () => {
+      scrollLeft = viewport.scrollLeft;
+      loadNearbyPhotos();
+    }, { passive:true });
+    document.addEventListener('visibilitychange', syncPlayback);
+    window.addEventListener('pagehide', () => {
+      pageActive = false;
+      syncPlayback();
     });
-    window.addEventListener('pagehide', () => cancelAnimationFrame(animationFrame), { once:true });
+    window.addEventListener('pageshow', () => {
+      pageActive = true;
+      syncPlayback();
+    });
+    if (window.IntersectionObserver) {
+      const visibilityObserver = new IntersectionObserver(entries => {
+        inView = entries[entries.length - 1].isIntersecting;
+        syncPlayback();
+      });
+      visibilityObserver.observe(viewport);
+    }
+    renderToggle();
+    syncPlayback();
   };
 
   const sourceDeck = document.getElementById('randomTeachers');

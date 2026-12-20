@@ -23,11 +23,40 @@
     return result.data || [];
   }));
   const liveRows = results.flat();
-  const liveNames = new Set(liveRows.map(row => String(row.display_name || '').trim().toLocaleLowerCase()));
+  function publicPhotoUrl(path) {
+    const raw = String(path || '').trim();
+    if (!raw) return '';
+    if (/^(?:\.\/)?img\/[\w.-]+$/i.test(raw)) return raw;
+    const bucket = String(config.PROFILE_PHOTO_BUCKET || 'profile-photos').replace(/^\/+|\/+$/g, '');
+    const prefix = '/storage/v1/object/public/' + encodeURIComponent(bucket) + '/';
+    try {
+      const base = new URL(config.SUPABASE_URL);
+      const clean = raw.replace(/^\/+/, '');
+      const objectPath = clean.startsWith(bucket + '/') ? clean.slice(bucket.length + 1) : clean;
+      const url = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw) ? new URL(raw)
+        : clean.startsWith('storage/v1/') ? new URL('/' + clean, base)
+        : new URL(prefix + objectPath.split('/').map(encodeURIComponent).join('/'), base);
+      return url.protocol === 'https:' && url.origin === base.origin && !url.username && !url.password
+        && url.pathname.startsWith(prefix) && url.pathname.length > prefix.length ? url.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+  // A teacher can appear in both regions. Don't guess which photo to use for namesakes.
+  const liveByName = new Map();
+  liveRows.forEach(row => {
+    const name = String(row.display_name || '').trim().toLocaleLowerCase();
+    const existing = liveByName.get(name);
+    if (liveByName.has(name) && (!row.teacher_id || existing?.teacher_id !== row.teacher_id)) {
+      liveByName.set(name, null);
+    } else if (!existing?.profile_photo_path) {
+      liveByName.set(name, row);
+    }
+  });
   const snapshot = Array.isArray(window.NADO_TEACHER_DIRECTORY_FALLBACK)
     ? window.NADO_TEACHER_DIRECTORY_FALLBACK : [];
   const source = snapshot.filter(teacher => (
-    liveNames.has(String(teacher.displayName || '').trim().toLocaleLowerCase())
+    liveByName.has(String(teacher.displayName || '').trim().toLocaleLowerCase())
     && !['jina', 'doyeon', 'doyeon kim'].includes(String(teacher.displayName || '').trim().toLocaleLowerCase())
   ));
   // New teachers should not require editing the old 2026-09 snapshot. Build
@@ -63,15 +92,7 @@
       startTime: slot.start_time,
       endTime: slot.end_time
     })) };
-    const path = String(row.profile_photo_path || '').trim();
-    if (path && !teacher.profilePhotoPath) {
-      const bucket = String(config.PROFILE_PHOTO_BUCKET || 'profile-photos').replace(/^[/]+|[/]+$/g, '');
-      const cleanPath = path.replace(/^[/]+/, '');
-      const storagePath = cleanPath.startsWith(bucket + '/') ? cleanPath.slice(bucket.length + 1) : cleanPath;
-      const encodedPath = storagePath.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-      teacher.profilePhotoPath = config.SUPABASE_URL.replace(/[/]$/, '') +
-        '/storage/v1/object/public/' + encodeURIComponent(bucket) + '/' + encodedPath;
-    }
+    if (!teacher.profilePhotoPath) teacher.profilePhotoPath = publicPhotoUrl(row.profile_photo_path);
   });
   const existingNames = new Set(source.map(teacher => String(teacher.displayName || '').trim().toLocaleLowerCase()));
   liveFeatured.forEach(teacher => {
@@ -144,6 +165,10 @@
     ...shuffled(teachers.filter(teacher => !featuredIds.has(String(teacher.id || ''))))
   ];
   deck.innerHTML = orderedTeachers.map((teacher, index) => {
+    const live = liveByName.get(String(teacher.displayName).trim().toLocaleLowerCase());
+    const original = publicPhotoUrl(teacher.profilePhotoPath);
+    const photoSrc = publicPhotoUrl(live?.profile_photo_path) || original;
+    const fallback = photoSrc !== original && /^(?:\.\/)?img\//i.test(original) ? original : '';
     const isFlag=label=>/^[\u{1F1E6}-\u{1F1FF}]{2}$/u.test(label);
     const keywords=(window.nadoTeacherProfile?.(teacher).keywords || teacher.tags || []).filter(label=>label&&!isFlag(label));
     const isLevel=label=>/초보|초급|중급|고급/.test(label);
@@ -154,7 +179,7 @@
     const compactKeywords = String(teacher.displayName || '').trim().toLocaleLowerCase() === 'hayden';
     return `<article class="teach-card flip-teacher-card${roomy ? " teacher-keywords-roomy" : ""}${compactKeywords ? " teacher-keywords-compact" : ""}" data-position="${index}" data-home-teacher="${index}" role="button" tabindex="${index === 0 ? '0' : '-1'}" aria-label="${escapeHtml(teacher.displayName)} 선생님. 상세 프로필 보기" aria-hidden="${index === 0 ? 'false' : 'true'}">
       <div class="flip-teacher-hint">선생님 자세히 알아보기 <span aria-hidden="true">↗</span></div>
-      <div class="teach-avatar"><img src="${escapeHtml(teacher.profilePhotoPath)}" alt="${escapeHtml(teacher.displayName)} 선생님" loading="${index === 0 ? 'eager' : 'lazy'}"${index === 0 ? ' fetchpriority="high"' : ''} decoding="async" data-homepage-teacher-photo></div>
+      <div class="teach-avatar"><img data-photo-src="${escapeHtml(photoSrc)}" data-photo-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(teacher.displayName)} 선생님"${index === 0 ? ' fetchpriority="high"' : ''} decoding="async" data-homepage-teacher-photo></div>
       <div class="teach-name">${escapeHtml(teacher.displayName)}</div>
       <div class="teach-school${schoolClass(teacher.school)}">${escapeHtml(teacher.school)}</div>
       <div class="teach-major${String(teacher.major || "").length > 24 ? " teach-major--long" : ""}">${escapeHtml(teacher.major)}</div>
@@ -163,9 +188,44 @@
     </article>`;
   }).join('');
 
-  deck.querySelectorAll('[data-homepage-teacher-photo]').forEach(photo => {
-    photo.addEventListener('error', () => { photo.hidden = true; }, { once: true });
-  });
+  // The two copies of each card share one thumbnail/fallback attempt.
+  const photoLoads = new Map();
+  const requested = new WeakSet();
+  window.NADOLoadHomeTeacherPhoto = photo => {
+    if (!photo || requested.has(photo) || photo.hasAttribute('src')) return;
+    requested.add(photo);
+    const { photoSrc, photoFallback } = photo.dataset;
+    const hide = () => { photo.hidden = true; photo.style.display = 'none'; };
+    if (!photoSrc) return hide();
+    const key = JSON.stringify([photoSrc, photoFallback]);
+    const first = photoLoads.get(key);
+    if (first) {
+      first.then(url => {
+        if (!url) return hide();
+        photo.addEventListener('error', hide, { once: true });
+        photo.src = url;
+      });
+      return;
+    }
+    photoLoads.set(key, new Promise(resolve => {
+      photo.addEventListener('load', () => resolve(photo.src), { once: true });
+      let backup = window.NADO_PHOTOS?.load ? '' : photoFallback;
+      photo.addEventListener('error', () => {
+        if (backup) {
+          photo.src = backup;
+          backup = '';
+          return;
+        }
+        hide();
+        resolve('');
+      });
+    }));
+    if (window.NADO_PHOTOS?.load) {
+      window.NADO_PHOTOS.load(photo, photoSrc, 320, photoFallback);
+    } else {
+      photo.src = photoSrc;
+    }
+  };
 
   const cards = Array.from(deck.children);
   let activeIndex = 0;
@@ -206,6 +266,10 @@
   });
 
   render();
+  // If the navigation script is unavailable, keep the original first card usable.
+  requestAnimationFrame(() => {
+    if (deck.isConnected) window.NADOLoadHomeTeacherPhoto(deck.querySelector('[data-homepage-teacher-photo]'));
+  });
   }
   // Never reveal snapshot cards before the live active directory is verified.
   const start = () => initialize().catch(error => {

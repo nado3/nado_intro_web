@@ -2028,15 +2028,16 @@ function teacherPhotoMarkup(teacher, compact) {
   const initialUrl = photoUrl || fallbackUrl;
   const initial = escapeHtml((teacher.name || 'T').trim().charAt(0).toUpperCase());
   return '<div class="teacher-match-photo ' + (compact ? 'compact' : '') + '">'
-    + (initialUrl ? '<img src="' + escapeHtml(initialUrl) + '" data-fallback-src="' + escapeHtml(photoUrl ? fallbackUrl : '') + '" alt="' + escapeHtml(teacher.name) + ' 선생님 프로필 사진">' : '')
+    + (initialUrl ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" data-photo-src="' + escapeHtml(initialUrl) + '" data-fallback-src="' + escapeHtml(photoUrl ? fallbackUrl : '') + '" alt="' + escapeHtml(teacher.name) + ' 선생님 프로필 사진">' : '')
     + '<span class="teacher-photo-fallback"' + (initialUrl ? ' hidden' : '') + '>' + initial + '</span>'
     + '</div>';
 }
 
 function bindTeacherPhotoFallbacks(scope) {
   scope.querySelectorAll('.teacher-match-photo img').forEach(img => {
+    const photos = window.NADO_PHOTOS;
     img.addEventListener('error', () => {
-      const fallbackUrl = img.dataset.fallbackSrc;
+      const fallbackUrl = !photos?.load && img.dataset.fallbackSrc;
       if (fallbackUrl && img.src.indexOf(fallbackUrl) === -1) {
         img.dataset.fallbackSrc = '';
         img.src = fallbackUrl;
@@ -2046,6 +2047,11 @@ function bindTeacherPhotoFallbacks(scope) {
       const fallback = img.parentElement.querySelector('.teacher-photo-fallback');
       if (fallback) fallback.hidden = false;
     });
+    if (photos?.load) {
+      photos.load(img, img.dataset.photoSrc, img.parentElement.classList.contains('compact') ? 400 : 800, img.dataset.fallbackSrc);
+    } else {
+      img.src = img.dataset.photoSrc;
+    }
   });
 }
 
