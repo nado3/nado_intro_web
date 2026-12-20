@@ -16,6 +16,7 @@ const METADATA_LIMITS = Object.freeze({
   selected_region: 20,
   selected_area: 500
 });
+const DIRECT_METADATA_LIMITS = Object.freeze({ ...METADATA_LIMITS, preferred_time: 5 });
 const ALLOWED_JOTFORM_FIELDS = new Set([
   'submission[3]', 'submission[4][full]', 'submission[5]', 'submission[7]',
   'submission[8][]', 'submission[28]', 'submission[29][]', 'submission[30]',
@@ -114,7 +115,7 @@ function timeMinutes(value, allowEndOfDay) {
 
 function canonicalArea(value) {
   const normalized = comparableText(value)
-    .replace(/\s*\(신청 후 한 곳 확정\)\s*$/, '')
+    .replace(/\s*\((?:신청 후 한 곳 확정|(?:신청 후 )?최종 장소 조율)\)\s*$/, '')
     .replace(/[\s_-]+/g, '')
     .toLowerCase();
   if (!normalized) return '';
@@ -146,7 +147,7 @@ function sameAreaSet(left, right) {
   return left.every(area => rightValues.has(area.canonical));
 }
 
-function parseMetadataBlock(value) {
+function parseMetadataBlock(value, limits = METADATA_LIMITS) {
   if (typeof value !== 'string' || value.length > 8000) return null;
   const lines = value.split(/\r?\n/);
   if (lines.length > 100) return null;
@@ -161,8 +162,8 @@ function parseMetadataBlock(value) {
     const line = rawLine.trim();
     if (!line) continue;
     const match = line.match(/^([a-z_]{1,40})=(.*)$/);
-    if (!match || !Object.hasOwn(METADATA_LIMITS, match[1]) || Object.hasOwn(metadata, match[1])) return null;
-    const valueText = cleanOptionalText(match[2], METADATA_LIMITS[match[1]]);
+    if (!match || !Object.hasOwn(limits, match[1]) || Object.hasOwn(metadata, match[1])) return null;
+    const valueText = cleanOptionalText(match[2], limits[match[1]]);
     if (valueText === null) return null;
     metadata[match[1]] = valueText;
   }
@@ -176,8 +177,8 @@ function hasExactKeys(metadata, keys) {
 }
 
 export function parseMatchingMetadata(value) {
-  const metadata = parseMetadataBlock(value);
-  const keys = Object.keys(METADATA_LIMITS);
+  const metadata = parseMetadataBlock(value, DIRECT_METADATA_LIMITS);
+  const keys = Object.keys(metadata?.preferred_time ? DIRECT_METADATA_LIMITS : METADATA_LIMITS);
   if (!hasExactKeys(metadata, keys) || keys.some(key => !metadata[key])) return null;
   return metadata;
 }
@@ -243,6 +244,28 @@ function directoryError() {
   };
 }
 
+// Cached forms can have only the first-lesson note, or just the availability window.
+function directLessonTime(notes, metadata, date, schedule) {
+  const lines = stripMatchingBlock(notes).split('\n').map(line => line.trim());
+  const marker = lines.indexOf('[첫 수업 희망 시간]');
+  if (marker === -1) return metadata.preferred_time || '';
+  if (marker !== lines.length - 2) return null;
+  const label = lines[marker + 1];
+  const time = label.slice(-5);
+  if (label !== `${date} (${schedule.dayLabel}) ${time}`) return null;
+  if (metadata.preferred_time && time !== metadata.preferred_time) return null;
+  return time;
+}
+
+function validLessonStart(time, date, schedule, durationMinutes, now = Date.now()) {
+  if (!/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(time)) return false;
+  const start = timeMinutes(time, false);
+  const startKst = Date.parse(`${date}T${time}:00+09:00`);
+  return start >= 9 * 60 && start >= timeMinutes(schedule.start, false)
+    && start + durationMinutes <= timeMinutes(schedule.end, true)
+    && startKst >= Number(now) + 72 * 60 * 60 * 1000;
+}
+
 export function parseDirectSelection(params, options = {}) {
   if (!(params instanceof URLSearchParams)) return directError();
   const matchingValues = params.getAll('submission[62]');
@@ -287,6 +310,7 @@ export function parseDirectSelection(params, options = {}) {
   const selectedAreas = parseSelectedAreas(metadata.selected_area);
   const placeDetailAreas = parseSelectedAreas(placeDetail);
   if (!selectedAreas.length || !sameAreaSet(selectedAreas, placeDetailAreas)) return directError();
+  if (metadata.preferred_time && selectedAreas.length !== 1) return directError();
   if (!selectedAreas.every(area => comparableText(placeLabel).includes(comparableText(area.label)))) return directError();
 
   const placeOptions = params.getAll('submission[29][]').map(value => cleanText(value, 600));
@@ -322,6 +346,10 @@ export function parseDirectSelection(params, options = {}) {
   }
 
   if (durationMinutes > schedule.availableMinutes) return directError();
+  const preferredTime = directLessonTime(notes[0], metadata, preferredDate, schedule);
+  if (preferredTime === null || (preferredTime && !validLessonStart(
+    preferredTime, preferredDate, schedule, durationMinutes, options.now
+  ))) return directError();
   return {
     ok: true,
     direct: true,
@@ -335,6 +363,7 @@ export function parseDirectSelection(params, options = {}) {
       consultation: matchingType === PREMIUM_INQUIRY_TYPE,
       schedule,
       preferredDate,
+      ...(preferredTime ? { preferredTime } : {}),
       durationMinutes,
       selectedAreas
     }
@@ -422,13 +451,13 @@ export function classifyMatchingSubmission(params, options = {}) {
     return { ok: true, direct: false, selected: false, kind: 'manual' };
   }
   if (matchingType === DIRECT_MATCHING_TYPE) {
-    const direct = parseDirectSelection(params);
+    const direct = parseDirectSelection(params, options);
     return Object.assign({}, direct, { selected: true, kind: 'directory-selected' });
   }
   if (matchingType === PREMIUM_INQUIRY_TYPE) {
     const teacherId = singleParam(params, 'submission[64]', 80);
     if (teacherId) {
-      const direct = parseDirectSelection(params);
+      const direct = parseDirectSelection(params, options);
       return Object.assign({}, direct, { selected: true, kind: 'premium-inquiry' });
     }
     return parseManualPremiumInquiry(params);
@@ -588,7 +617,7 @@ export function submissionLogContext(params, classification) {
   if (!region) {
     const notes = params.getAll('submission[28]');
     if (notes.length === 1) {
-      const metadata = parseMetadataBlock(notes[0]);
+      const metadata = parseMetadataBlock(notes[0], DIRECT_METADATA_LIMITS);
       if (metadata && metadata.selected_region) region = boundedLogText(metadata.selected_region, 20);
     }
   }
