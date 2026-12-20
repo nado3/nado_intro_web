@@ -1,6 +1,6 @@
 // User-confirmed teacher categories and additional languages. Flags reflect user-confirmed countries.
 window.NADO_TEACHER_PROFILE_CONFIG = {
-  "img/abhinay.jpg": {
+  "teacher:abhinay": {
     "name": "Abhinay",
     "teacherType": "native",
     "keywords": [
@@ -10,7 +10,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "재밌는"
     ]
   },
-  "img/amelia.jpg": {
+  "teacher:amelia": {
     "name": "Amelia",
     "teacherType": "korean",
     "keywords": [
@@ -23,7 +23,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/amy.jpg": {
+  "teacher:amy": {
     "name": "Amy",
     "teacherType": "native",
     "keywords": [
@@ -33,7 +33,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "편안한"
     ]
   },
-  "img/anniah.jpg": {
+  "teacher:anniah": {
     "name": "Anniah",
     "teacherType": "native",
     "keywords": [
@@ -43,7 +43,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "친절한"
     ]
   },
-  "img/ej.jpg": {
+  "teacher:ej": {
     "name": "Ej",
     "teacherType": "native",
     "keywords": [
@@ -53,7 +53,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "따뜻한"
     ]
   },
-  "img/hara.jpg": {
+  "teacher:hara": {
     "name": "Hara",
     "teacherType": "korean",
     "keywords": [
@@ -67,7 +67,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/justina.jpg": {
+  "teacher:justina": {
     "name": "Justina",
     "teacherType": "korean",
     "keywords": [
@@ -81,7 +81,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/oscar.jpg": {
+  "teacher:oscar": {
     "name": "Oscar",
     "teacherType": "native",
     "keywords": [
@@ -92,7 +92,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "꼼꼼함"
     ]
   },
-  "img/sophie.jpg": {
+  "teacher:sophie": {
     "name": "Sophie",
     "teacherType": "native",
     "keywords": [
@@ -102,7 +102,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "편안한"
     ]
   },
-  "img/tae.jpg": {
+  "teacher:tae": {
     "name": "Tae",
     "teacherType": "korean",
     "keywords": [
@@ -116,7 +116,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/victoria.jpg": {
+  "teacher:victoria": {
     "name": "Victoria",
     "teacherType": "native",
     "keywords": [
@@ -126,7 +126,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "친근한 소통"
     ]
   },
-  "img/vitalina.jpg": {
+  "teacher:vitalina": {
     "name": "Vita",
     "teacherType": "native",
     "keywords": [
@@ -136,7 +136,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "실생활 영어"
     ]
   },
-  "img/hayden.jpg": {
+  "teacher:hayden": {
     "name": "Hayden",
     "teacherType": "native",
     "keywords": [
@@ -150,22 +150,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "en"
     ]
   },
-  "img/hyunwoo.jpg": {
-    "name": "Hyunwoo",
-    "teacherType": "korean",
-    "keywords": [
-      "🇰🇷",
-      "초급/중급",
-      "기초 영어",
-      "일상 회화",
-      "한국어 가능"
-    ],
-    "languages": [
-      "en",
-      "ko"
-    ]
-  },
-  "img/yerin.jpg": {
+  "teacher:yerin": {
     "name": "Yerin",
     "teacherType": "korean",
     "keywords": [
@@ -180,7 +165,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/braydon.png": {
+  "teacher:braydon": {
     "name": "Braydon",
     "teacherType": "native",
     "keywords": [
@@ -194,7 +179,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "en"
     ]
   },
-  "img/may.jpg": {
+  "teacher:may": {
     "name": "May",
     "teacherType": "native",
     "keywords": [
@@ -208,7 +193,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "en"
     ]
   },
-  "img/valeria.jpg": {
+  "teacher:valeria": {
     "name": "Valeria",
     "teacherType": "native",
     "keywords": [
@@ -222,8 +207,8 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "en"
     ]
   },
-  "img/hyesung.jpg": {
-    "name": "Hyesung",
+  "teacher:hyesung": {
+    "name": "Hyesung Shin", "aliases": ["Hyesung"],
     "teacherType": "korean",
     "keywords": [
       "🇰🇷",
@@ -236,20 +221,20 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
       "ko"
     ]
   },
-  "img/selena.jpg": {
+  "teacher:selena": {
     "name": "Selena",
     "teacherType": "native",
     "keywords": ["🇺🇸", "초급/중급", "다양한 연령 지도", "맞춤형 수업", "영어 자신감 향상"],
     "languages": ["en"]
   },
-  "img/jeonghwa.jpg": {"name":"Jeonghwa","teacherType":"korean","keywords":["🇰🇷","초급/중급","대학 튜터 경험","맞춤형 학습"],"languages":["en"]},
+  "teacher:jeonghwa": {"name":"Jeonghwa Cho","aliases":["Jeonghwa"],"teacherType":"korean","keywords":["🇰🇷","초급/중급","대학 튜터 경험","맞춤형 학습"],"languages":["en"]},
   "teacher:jimin": {
     "name": "Jina",
     "teacherType": "korean",
     "keywords": ["🇰🇷", "초보", "해외 유학 경험", "즐거운 영어 수업", "학습 동기부여"]
   },
   "teacher:catherine-min": {
-    "name": "Catherine",
+    "name": "Catherine Min", "aliases": ["Catherine"],
     "teacherType": "korean",
     "keywords": ["🇰🇷", "초급/중급", "2년 과외 경력", "수준별 맞춤 수업", "영어 자신감 향상"]
   },
@@ -290,7 +275,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
   },
   "teacher:mariem": {
     "name": "Mariem",
-    "aliases": ["Meriem", "meriemmaamar12"],
+    "aliases": ["Meriem"],
     "teacherType": "native",
     "keywords": ["🇺🇸", "초급/중급", "회화 지도 경험", "맞춤형 수업", "영어 자신감 향상"],
     "languages": ["en"]
@@ -305,8 +290,6 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
 window.nadoTeacherProfile = function(teacher) {
   if (!teacher) return {};
   const profiles = window.NADO_TEACHER_PROFILE_CONFIG;
-  const photo = teacher.profilePhotoPath || teacher.photoPath || teacher.profile_photo_path;
-  if (photo && Object.prototype.hasOwnProperty.call(profiles, photo)) return profiles[photo];
   const normalize = value => String(value || '').trim().toLowerCase();
   const name = normalize(teacher.name || teacher.displayName || teacher.display_name);
   if (!name) return {};

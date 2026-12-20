@@ -55,12 +55,19 @@ test('Songdo discount is fixed at 10,000 won for every regular plan', () => {
 
 test('pricing cards show regular prices and describe Songdo discount separately', () => {
   const html = read('index.html');
-  for (const price of ['₩140,000', '₩180,000', '₩220,000']) {
-    assert.match(html, new RegExp(price));
+  const pricing = html.match(/<section id="price"[\s\S]*?<\/section>/)[0];
+  const cards = pricing.split('<div class="tier-card');
+  assert.equal(cards.length, 4);
+  for (const [index, price] of ['₩140,000', '₩180,000', '₩220,000'].entries()) {
+    assert.match(cards[index + 1], new RegExp(price));
   }
   assert.doesNotMatch(html, /송도 지정 장소 할인 적용 시/);
-  assert.match(html, /송도 지정 장소 선택 시 월 1만원 할인/);
-  assert.match(read('teachers.html'), /송도 지정 장소 수업 시 월 1만원 할인/);
+  assert.match(cards[0], /송도 지정 장소 선택 시 월 1만원 할인/);
+  assert.match(cards[0], /IGC·트리플스트리트에서 진행하는 모든 정규 수업/);
+  assert.match(cards[0], /1회 체험 수업은 제외됩니다/);
+  assert.match(read('teachers.html'), /IGC·트리플스트리트에서 정규 수업 시 월 1만원 할인/);
+  assert.match(read('how.html'), /송도 IGC·트리플스트리트 정규 수업은 월 1만원 할인/);
+  assert.match(read('faq.html'), /체험료는 선택한 플랜의 1회분이며, 송도 지정 장소 할인은 적용되지 않습니다/);
   assert.match(html, /월 14만원부터 저렴하게 1:1 오프라인/);
   const discountCopy = ['index.html', 'teachers.html', 'how.html'].map(read).join('\n');
   assert.doesNotMatch(discountCopy, /Standard·Premium(?:은)?[^\n<]*지정 장소[^\n<]*할인/);

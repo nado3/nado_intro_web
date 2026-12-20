@@ -17,21 +17,6 @@ const SEOUL_SERVICE_AREAS = [
   { code: 'Yongsan', label: '용산' },
   { code: 'Line 3 vicinity', label: '3호선 인근' }
 ];
-const LOCAL_TEACHER_PHOTOS = {
-  abhinay: 'img/abhinay.jpg',
-  amelia: 'img/amelia.jpg',
-  amy: 'img/amy.jpg',
-  anniah: 'img/anniah.jpg',
-  ej: 'img/ej.jpg',
-  hara: 'img/hara.jpg',
-  justina: 'img/justina.jpg',
-  oscar: 'img/oscar.jpg',
-  sophie: 'img/sophie.jpg',
-  tae: 'img/tae.jpg',
-  victoria: 'img/victoria.jpg',
-  vita: 'img/vitalina.jpg',
-  vitalina: 'img/vitalina.jpg'
-};
 function escapeApplicationHtml(value){
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   return String(value == null ? '' : value).replace(/[&<>"']/g, character => entities[character]);
@@ -2045,18 +2030,12 @@ function publicStorageUrl(path) {
   return base + '/storage/v1/object/public/' + objectPath.split('/').map(encodeURIComponent).join('/');
 }
 
-function localTeacherPhoto(name) {
-  const key = String(name || '').trim().split(/\s+/)[0].toLowerCase();
-  return Object.prototype.hasOwnProperty.call(LOCAL_TEACHER_PHOTOS, key) ? LOCAL_TEACHER_PHOTOS[key] : '';
-}
-
 function teacherPhotoMarkup(teacher, compact) {
-  const photoUrl = publicStorageUrl(teacher.photoPath);
-  const fallbackUrl = localTeacherPhoto(teacher.name);
-  const initialUrl = photoUrl || fallbackUrl;
+  // Matching can include namesakes. Never guess a photo from a first name.
+  const initialUrl = publicStorageUrl(teacher.photoPath);
   const initial = escapeHtml((teacher.name || 'T').trim().charAt(0).toUpperCase());
   return '<div class="teacher-match-photo ' + (compact ? 'compact' : '') + '">'
-    + (initialUrl ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" data-photo-src="' + escapeHtml(initialUrl) + '" data-fallback-src="' + escapeHtml(photoUrl ? fallbackUrl : '') + '" alt="' + escapeHtml(teacher.name) + ' 선생님 프로필 사진">' : '')
+    + (initialUrl ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" data-photo-src="' + escapeHtml(initialUrl) + '" alt="' + escapeHtml(teacher.name) + ' 선생님 프로필 사진">' : '')
     + '<span class="teacher-photo-fallback"' + (initialUrl ? ' hidden' : '') + '>' + initial + '</span>'
     + '</div>';
 }
@@ -2065,18 +2044,12 @@ function bindTeacherPhotoFallbacks(scope) {
   scope.querySelectorAll('.teacher-match-photo img').forEach(img => {
     const photos = window.NADO_PHOTOS;
     img.addEventListener('error', () => {
-      const fallbackUrl = !photos?.load && img.dataset.fallbackSrc;
-      if (fallbackUrl && img.src.indexOf(fallbackUrl) === -1) {
-        img.dataset.fallbackSrc = '';
-        img.src = fallbackUrl;
-        return;
-      }
       img.hidden = true;
       const fallback = img.parentElement.querySelector('.teacher-photo-fallback');
       if (fallback) fallback.hidden = false;
     });
     if (photos?.load) {
-      photos.load(img, img.dataset.photoSrc, img.parentElement.classList.contains('compact') ? 400 : 800, img.dataset.fallbackSrc);
+      photos.load(img, img.dataset.photoSrc, img.parentElement.classList.contains('compact') ? 400 : 800);
     } else {
       img.src = img.dataset.photoSrc;
     }

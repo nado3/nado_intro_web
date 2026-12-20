@@ -20,22 +20,20 @@ class Photo extends EventTarget {
   fail() { this.dispatchEvent(new Event('error')); }
 }
 
-test('local previews exist for all three sizes and all snapshot originals', () => {
-  const data = {};
-  vm.runInNewContext(read('teacher-directory-data.js'), {window: data});
-  const local = data.NADO_TEACHER_DIRECTORY_FALLBACK.filter(t => t.profilePhotoPath.startsWith('img/'));
+test('approved local originals have all three preview sizes', () => {
+  const local = require('../tools/local-photos.json');
   assert.ok(local.length);
-  for (const teacher of local) {
+  for (const original of local) {
     for (const size of [320, 400, 800]) {
       const photo = new Photo();
-      load(photo, teacher.profilePhotoPath, size);
+      load(photo, original, size);
       const file = new URL(photo.src).pathname;
       assert.ok(file.endsWith('-' + size + '.webp'));
       const preview = fs.readFileSync(path.join(__dirname, '..', file));
       assert.equal(preview.toString('ascii', 8, 12), 'WEBP');
-      assert.ok(preview.length < fs.statSync(path.join(__dirname, '..', teacher.profilePhotoPath)).size);
+      assert.ok(preview.length < fs.statSync(path.join(__dirname, '..', original)).size);
       photo.fail();
-      assert.equal(photo.src, site + teacher.profilePhotoPath);
+      assert.equal(photo.src, site + original);
     }
   }
 });
@@ -55,9 +53,9 @@ test('public thumbnails are stable and preserve photo updates', () => {
 
 test('existing home crops stay local until a new photo is uploaded', () => {
   const photo = new Photo();
-  load(photo, source + 'dir/profile-1789024108233.jpg', 320, 'img/hayden.jpg');
-  assert.equal(photo.src, site + 'img/previews/hayden-320.webp');
-  load(photo, source + 'dir/profile-new.jpg', 320, 'img/hayden.jpg');
+  load(photo, source + 'dir/profile-old.jpg', 320, 'img/example.jpg', true);
+  assert.equal(photo.src, site + 'img/previews/example-320.webp');
+  load(photo, source + 'dir/profile-new.jpg', 320, 'img/example.jpg');
   assert.match(photo.src, /profile-new\.jpg\?width=320/);
 });
 

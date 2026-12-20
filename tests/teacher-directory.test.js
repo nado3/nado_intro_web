@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -6,99 +7,100 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 
-global.window = global;
 require(path.join(root, 'teacher-directory.js'));
-vm.runInThisContext(fs.readFileSync(path.join(root, 'teacher-directory-data.js'), 'utf8'));
-
 const helpers = global.NADO_TEACHER_DIRECTORY_TESTING;
-const fallback = global.NADO_TEACHER_DIRECTORY_FALLBACK;
 
-test('directory snapshot contains only teachers available in the selected region', () => {
-  const songdo = helpers.teachersForRegion(fallback, 'Songdo');
-  const seoul = helpers.teachersForRegion(fallback, 'Seoul');
+// Invented RPC rows exercise regional overlap and incomplete availability without
+// copying identities, photos, introductions or schedules from the live directory.
+const slot = (day, start, end, area) => ({
+  day_of_week: day, start_time: start, end_time: end, area_label: area
+});
+const row = (id, region, plans, slots, bio = '', languages = ['en']) => ({
+  teacher_id: 'preview-' + id, display_name: 'Fixture ' + id, region,
+  plan_groups: plans, availability: slots, bio, available_languages: languages
+});
+const directory = [
+  row('both', 'Songdo', ['standard', 'economy'], [
+    slot(3, '10:30', '12:30', 'Area A'), slot(4, '14:00', '14:30', 'Area B')
+  ], 'abc', ['en', 'ko']),
+  row('both', 'Seoul', ['standard', 'economy'], [
+    ...['Area C', 'Area D', 'Area C'].map(area => slot(2, '17:00', '18:30', area)),
+    slot(5, '11:00', '12:00', 'Area D')
+  ], 'abc', ['en', 'ko']),
+  row('plus', 'Songdo', ['premium', 'standard'], [slot(1, '15:30', '16:30', 'Area B')], 'abcdef'),
+  row('short', 'Songdo', ['standard'], [slot(4, '14:00', '14:30', 'Area A')], 'abcdefghij'),
+  row('basic', 'Seoul', ['economy'], [slot(0, '09:00', '11:00', 'Area C')])
+];
+const names = teachers => teachers.map(teacher => teacher.name);
+const regional = region => helpers.teachersForRegion(directory, region);
+const directTeacher = () => regional('Songdo').find(teacher => teacher.id === 'preview-both');
 
-  assert.equal(songdo.length, 19);
-  assert.equal(seoul.length, 12);
-  assert.deepEqual(
-    seoul.map(teacher => teacher.name),
-    ['Abhinay', 'Amelia', 'Ej', 'Hyesung Shin', 'Hyunwoo', 'Justina', 'May', 'Selena', 'Tae', 'Valeria', 'Victoria', 'Yerin']
-  );
-  assert.equal(helpers.teachersForRegion(fallback, 'Incheon').length, 0);
-  assert.equal(helpers.teachersForRegion(fallback, '구월동').length, 0);
+test('directory results keep only the selected region even for shared teachers', () => {
+  const songdo = regional('Songdo');
+  const seoul = regional('Seoul');
+  assert.deepEqual(names(songdo), ['Fixture both', 'Fixture plus', 'Fixture short']);
+  assert.deepEqual(names(seoul), ['Fixture basic', 'Fixture both']);
+  assert.deepEqual(songdo[0].areas, ['Area A', 'Area B']);
+  assert.deepEqual(seoul[1].areas, ['Area C', 'Area D']);
+  assert.deepEqual(regional('Incheon'), []);
+  assert.deepEqual(regional('구월동'), []);
+  assert.deepEqual(helpers.teachersForRegion([], 'Songdo'), []);
 });
 
 test('repeated area rows are grouped into one complete time range', () => {
-  const amelia = helpers.teachersForRegion(fallback, 'Seoul')
-    .find(teacher => teacher.name === 'Amelia');
-
-  assert.equal(amelia.availability.length, 3);
-  assert.deepEqual(
-    amelia.availability.map(slot => [slot.dayLabel, slot.timeLabel, slot.areas.length]),
-    [
-      ['금요일', '16:00–22:00', 5],
-      ['토요일', '12:00–22:00', 5],
-      ['일요일', '12:00–17:00', 5]
-    ]
-  );
-});
-
-test('trial view is Songdo-only and uses explicit Economy trial locations', () => {
-  const songdo = helpers.teachersForRegion(fallback, 'Songdo');
-  const trial = helpers.teachersForView(songdo, { mode: 'trial' });
-
-  assert.deepEqual(trial.map(teacher => teacher.name), [
-    'Abhinay', 'Amelia', 'Amy', 'Anniah', 'Braydon', 'Ej', 'Hara', 'Hayden', 'Justina', 'May', 'Valeria', 'Vita', 'Yerin'
+  const teacher = regional('Seoul').find(item => item.id === 'preview-both');
+  assert.deepEqual(teacher.availability.map(s => [s.dayLabel, s.timeLabel, s.areas]), [
+    ['화요일', '17:00–18:30', ['Area C', 'Area D']],
+    ['금요일', '11:00–12:00', ['Area D']]
   ]);
-  assert.ok(trial.every(teacher => teacher.planGroups.includes('economy')));
-  assert.ok(trial.every(teacher => teacher.region === 'Songdo'));
-  assert.ok(trial.every(teacher => teacher.availability.every(slot => (
-    slot.areas.every(area => area.includes('인천글로벌캠퍼스') || area.includes('트리플스트리트'))
-  ))));
-  assert.equal(
-    helpers.teachersForView(helpers.teachersForRegion(fallback, 'Seoul'), { mode: 'trial' }).length,
-    0
-  );
 });
 
-test('paid trial keeps the selected plan and supports both public regions', () => {
-  const seoul = helpers.teachersForRegion(fallback, 'Seoul');
-  const paidStandard = helpers.teachersForView(seoul, {
-    mode: 'trial',
-    trialType: 'paid',
-    planFilter: 'standard'
+test('default and legacy trial links offer the current paid trial in both regions', () => {
+  for (const region of ['Songdo', 'Seoul']) {
+    const teachers = regional(region);
+    const expected = region === 'Songdo' ? ['Fixture both', 'Fixture plus'] : ['Fixture basic', 'Fixture both'];
+    for (const trialType of [undefined, 'free', 'paid']) {
+      const trial = helpers.teachersForView(teachers, { mode: 'trial', trialType });
+      assert.deepEqual(names(trial), expected);
+      assert.ok(trial.every(teacher => teacher.region === region));
+      const params = helpers.directApplicationParams(trial[0], trial[0].availability[0], {
+        mode: 'trial', trialType, plan: 'economy'
+      });
+      assert.equal(params.get('trial_type'), 'paid');
+    }
+  }
+});
+
+test('paid trial respects the selected plan and excludes insufficient windows', () => {
+  const standard = region => helpers.teachersForView(regional(region), {
+    mode: 'trial', trialType: 'paid', planFilter: 'standard'
   });
-  assert.equal(paidStandard.length, 12);
-  assert.ok(paidStandard.every(teacher => teacher.region === 'Seoul'));
-  assert.ok(paidStandard.every(teacher => teacher.planGroups.includes('standard')));
+  assert.deepEqual(names(standard('Seoul')), ['Fixture both']);
+  assert.deepEqual(names(standard('Songdo')), ['Fixture both', 'Fixture plus']);
+  assert.ok([...standard('Seoul'), ...standard('Songdo')].every(t => t.planGroups.includes('standard')));
 });
 
 test('teachers are sorted by longest introduction after filtering', () => {
-  const songdo = helpers.sortTeachersByIntroductionLength(
-    helpers.teachersForView(helpers.teachersForRegion(fallback, 'Songdo'), {})
-  );
-  assert.deepEqual(songdo.map(teacher => `${teacher.name}:${helpers.introductionLength(teacher)}`), [
-    'Justina:443', 'Valeria:428', 'Vita:386', 'Abhinay:351', 'Selena:238', 'Amelia:237', 'Hayden:219', 'Anniah:192', 'Amy:172',
-    'Oscar:164', 'Braydon:159', 'Victoria:147', 'Yerin:136', 'Hyesung Shin:115', 'Ej:92', 'May:84', 'Sophie:71', 'Hara:49', 'Tae:37'
-  ]);
-
-  const freeTrial = helpers.sortTeachersByIntroductionLength(
-    helpers.teachersForView(helpers.teachersForRegion(fallback, 'Songdo'), { mode: 'trial' })
-  );
-  assert.deepEqual(freeTrial.map(teacher => teacher.name), [
-    'Justina', 'Valeria', 'Vita', 'Abhinay', 'Amelia', 'Hayden', 'Anniah', 'Amy', 'Braydon', 'Yerin', 'Ej', 'May', 'Hara'
-  ]);
-
-  assert.equal(helpers.bookableAvailabilityCount(songdo.find(teacher => teacher.name === 'Victoria')), 8);
+  const songdo = regional('Songdo');
+  for (const mode of ['regular', 'trial']) {
+    const available = helpers.teachersForView(songdo, { mode });
+    const sorted = helpers.sortTeachersByIntroductionLength(available);
+    assert.deepEqual(sorted.map(teacher => [teacher.name, helpers.introductionLength(teacher)]), [
+      ['Fixture plus', 6], ['Fixture both', 3]
+    ]);
+  }
+  assert.equal(helpers.bookableAvailabilityCount(directTeacher()), 1);
+  assert.equal(helpers.bookableAvailabilityCount(songdo.find(t => t.id === 'preview-short')), 0);
 
   const source = [
-    { id: '3', name: 'Zed', bio: 'abc' },
-    { id: '2', name: 'Amy', bio: ' 😀a ' },
-    { id: '1', name: 'Ben', bio: 'abc' },
+    { id: '3', name: 'Zulu', bio: 'abc' },
+    { id: '2', name: 'Example', bio: ' 😀a ' },
+    { id: '1', name: 'Delta', bio: 'abc' },
     { id: '4', name: 'None' }
   ];
   assert.equal(helpers.introductionLength(source[1]), 2, 'Unicode code points and trimmed content should be counted');
-  assert.deepEqual(helpers.sortTeachersByIntroductionLength(source).map(teacher => teacher.name), ['Ben', 'Zed', 'Amy', 'None']);
-  assert.deepEqual(source.map(teacher => teacher.name), ['Zed', 'Amy', 'Ben', 'None'], 'sorting must not mutate source data');
+  assert.deepEqual(helpers.sortTeachersByIntroductionLength(source).map(teacher => teacher.name), ['Delta', 'Zulu', 'Example', 'None']);
+  assert.deepEqual(source.map(teacher => teacher.name), ['Zulu', 'Example', 'Delta', 'None'], 'sorting must not mutate source data');
 });
 
 test('availability is grouped by weekday and each day keeps chronological time order', () => {
@@ -151,48 +153,27 @@ test('availability preview shows only the first three slots across all weekdays'
   assert.deepEqual(oneDay.groups[0].slots.map(entry => entry.hidden), [false, false, false, true]);
 });
 
-test('lesson types are capabilities, with Oscar as the only current exception', () => {
-  const songdo = helpers.teachersForRegion(fallback, 'Songdo');
-  const oscar = songdo.find(teacher => teacher.name === 'Oscar');
-  const everyoneElse = songdo.filter(teacher => teacher.name !== 'Oscar');
+test('explicit plan capabilities override defaults and combine with availability', () => {
+  const songdo = regional('Songdo');
+  assert.deepEqual(songdo[0].planGroups, ['economy', 'standard']);
+  assert.deepEqual(songdo[1].planGroups, ['standard', 'premium']);
+  const visible = planFilter => names(helpers.teachersForView(songdo, { planFilter }));
+  assert.deepEqual(visible('economy'), ['Fixture both']);
+  assert.deepEqual(visible('standard'), ['Fixture both', 'Fixture plus']);
+  assert.deepEqual(visible('premium'), ['Fixture plus']);
 
-  assert.ok(everyoneElse.every(teacher => (
-    JSON.stringify(teacher.planGroups) === JSON.stringify(['economy', 'standard'])
-  )));
-  assert.deepEqual(oscar.planGroups, ['standard', 'premium']);
-  assert.equal(helpers.teachersForView(songdo, { planFilter: 'economy' }).length, 18);
-  assert.equal(helpers.teachersForView(songdo, { planFilter: 'standard' }).length, 19);
-  assert.deepEqual(
-    helpers.teachersForView(songdo, { planFilter: 'premium' }).map(teacher => teacher.name),
-    ['Oscar']
-  );
-
-  const legacyAmy = helpers.normalizeTeacher({
-    teacher_id: 'preview-legacy-amy',
-    display_name: 'Amy',
-    plan_group: 'economy',
-    region: 'Songdo'
-  }, 'Songdo');
-  const legacyOscar = helpers.normalizeTeacher({
-    teacher_id: 'preview-legacy-oscar',
-    display_name: 'Oscar',
-    plan_group: 'premium',
-    region: 'Songdo'
-  }, 'Songdo');
-  assert.deepEqual(legacyAmy.planGroups, ['economy', 'standard']);
-  assert.deepEqual(legacyOscar.planGroups, ['standard', 'premium']);
-
-  const futureApproved = helpers.normalizeTeacher({
-    teacher_id: 'preview-future-premium',
-    display_name: 'Future Tutor',
-    plan_groups: ['economy', 'standard', 'premium'],
-    region: 'Songdo'
-  }, 'Songdo');
-  assert.ok(helpers.teachersForView([futureApproved], { planFilter: 'premium' }).includes(futureApproved));
+  const legacy = (name, plan) => helpers.normalizeTeacher({
+    display_name: name, plan_group: plan
+  }, 'Songdo').planGroups;
+  assert.deepEqual(legacy('Fixture legacy', 'economy'), ['economy', 'standard']);
+  assert.deepEqual(legacy('Oscar Test Fixture', 'premium'), ['standard', 'premium']);
+  const full = helpers.normalizeTeacher(row('all', 'Songdo', ['economy', 'standard', 'premium'],
+    [slot(2, '10:30', '12:00', 'Area A')]), 'Songdo');
+  assert.deepEqual(helpers.teachersForView([full], { planFilter: 'premium' }), [full]);
 });
 
 test('direct application parameters are encoded from normalized public fields', () => {
-  const teacher = helpers.teachersForRegion(fallback, 'Songdo').find(item => item.name === 'Amy');
+  const teacher = directTeacher();
   const slot = teacher.availability[0];
   const params = helpers.directApplicationParams(teacher, slot, {
     mode: 'trial',
@@ -201,17 +182,17 @@ test('direct application parameters are encoded from normalized public fields', 
   });
 
   assert.equal(params.get('source'), 'teacher-directory');
-  assert.equal(params.get('teacher_id'), 'preview-amy');
-  assert.equal(params.get('teacher_name'), 'Amy');
+  assert.equal(params.get('teacher_id'), 'preview-both');
+  assert.equal(params.get('teacher_name'), 'Fixture both');
   assert.equal(params.get('plan'), 'economy');
   assert.equal(params.get('region'), 'Songdo');
-  assert.equal(params.get('day'), '월요일');
-  assert.equal(params.get('start'), '13:00');
-  assert.equal(params.get('end'), '15:00');
-  assert.equal(params.get('area'), '트리플스트리트');
+  assert.equal(params.get('day'), '수요일');
+  assert.equal(params.get('start'), '10:30');
+  assert.equal(params.get('end'), '12:30');
+  assert.equal(params.get('area'), 'Area A');
   assert.equal(params.get('available_minutes'), '120');
   assert.equal(params.get('mode'), 'trial');
-  assert.equal(params.get('trial_type'), 'free');
+  assert.equal(params.get('trial_type'), 'paid');
   assert.equal(params.get('source_kind'), 'snapshot');
 
   const standardParams = helpers.directApplicationParams(teacher, slot, {
@@ -229,12 +210,15 @@ test('direct application parameters are encoded from normalized public fields', 
   assert.equal(regularChoiceParams.has('plan'), false);
   assert.equal(regularChoiceParams.get('plan_options'), 'economy,standard');
 
-  const paidParams = helpers.directApplicationParams(teacher, slot, {
+  const liveTeacher = { ...teacher, id: randomUUID() };
+  const paidParams = helpers.directApplicationParams(liveTeacher, slot, {
     mode: 'trial',
     trialType: 'paid',
-    sourceKind: 'snapshot',
+    sourceKind: 'live',
     plan: 'standard'
   });
+  assert.equal(paidParams.get('source_kind'), 'live');
+  assert.equal(paidParams.get('teacher_id'), liveTeacher.id);
   assert.equal(paidParams.get('trial_type'), 'paid');
   assert.equal(paidParams.get('plan'), 'standard');
 });
@@ -247,19 +231,21 @@ test('slot duration guard handles half hours and the end-of-day boundary', () =>
 });
 
 test('direct actions require a complete source-safe teacher and slot', () => {
-  const teacher = helpers.teachersForRegion(fallback, 'Songdo').find(item => item.name === 'Amy');
+  const teacher = directTeacher();
   const slot = teacher.availability[0];
 
   assert.equal(helpers.hasCompleteDirectSelection(teacher, slot, 'snapshot', 'economy'), true);
   assert.equal(helpers.hasCompleteDirectSelection(teacher, slot, 'snapshot', 'premium'), false);
   assert.equal(helpers.hasCompleteDirectSelection(teacher, slot, 'live', 'economy'), false);
   assert.equal(helpers.hasCompleteDirectSelection(
-    Object.assign({}, teacher, { id: '123e4567-e89b-42d3-a456-426614174000' }),
+    Object.assign({}, teacher, { id: randomUUID() }),
     slot,
     'live',
     'standard'
   ), true);
-  assert.equal(helpers.hasCompleteDirectSelection(teacher, Object.assign({}, slot, { areas: [] }), 'snapshot', 'economy'), false);
+  for (const areas of [[], ['Area A', 'Area B']]) {
+    assert.equal(helpers.hasCompleteDirectSelection(teacher, { ...slot, areas }, 'snapshot', 'economy'), false);
+  }
 });
 
 test('directory normalizes school names used by current profiles', () => {
@@ -306,10 +292,9 @@ test('available languages use controlled codes and reviewed Korean labels', () =
       { code: 'ru', label: '러시아어', nativeLabel: 'Русский' }
     ]
   );
-  assert.ok(helpers.teachersForRegion(fallback, 'Songdo').every(teacher => (
-    teacher.languages.some(language => language.code === 'en')
-  )));
-  assert.deepEqual(fallback.filter(t => t.languages.includes('ko')).map(t => t.displayName).sort(), ['Hyesung Shin', 'Hyunwoo', 'Yerin']);
+  const songdo = regional('Songdo');
+  assert.ok(songdo.every(t => t.languages.some(language => language.code === 'en')));
+  assert.deepEqual(names(songdo.filter(t => t.languages.some(language => language.code === 'ko'))), ['Fixture both']);
 });
 
 test('teacher profiles normalize legacy English and separate Korean introduction videos', () => {
@@ -360,10 +345,25 @@ test('public Storage video paths are restricted to the configured public bucket 
   assert.ok(sources.every(source => !source.info.src.includes('autoplay')));
 });
 
-test('local preview snapshot contains no production UUIDs or storage-object paths', () => {
+test('the retired snapshot cannot expose teacher records through cached page imports', () => {
   const source = fs.readFileSync(path.join(root, 'teacher-directory-data.js'), 'utf8');
-  assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  assert.doesNotMatch(source, uuid);
   assert.doesNotMatch(source, /profile-\d+\.(?:jpg|jpeg|png|webp)/i);
+  assert.doesNotMatch(source, /profile[-_]?(?:photo|photos)|storage\/v1|availability|displayName|\bbio\s*['"]?:/i);
+  const context = { window: {} };
+  vm.runInNewContext(source, context);
+  const records = context.window.NADO_TEACHER_DIRECTORY_FALLBACK;
+  assert.ok(Array.isArray(records) && records.length === 0);
+  for (const page of ['index.html', 'teachers.html']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(root, page), 'utf8'), /teacher-directory-data\.js/);
+  }
+  for (const script of ['homepage-teacher-carousel.js', 'teacher-directory.js']) {
+    const content = fs.readFileSync(path.join(root, script), 'utf8');
+    assert.doesNotMatch(content, /NADO_TEACHER_DIRECTORY_FALLBACK/);
+    assert.doesNotMatch(content, uuid);
+    assert.match(content, script === 'teacher-directory.js' ? /get_public_teacher_directory_v4/ : /get_public_teacher_cards/);
+  }
 });
 
 test('proposed public RPC keeps region matching strict and its grants narrow', () => {
@@ -384,14 +384,13 @@ test('proposed public RPC keeps region matching strict and its grants narrow', (
   assert.doesNotMatch(sql, /\b(email|phone|kakao_id|account_number|bank_name|memo)\s+(?:text|jsonb)/i);
 });
 
-test('teacher directory page loads the local snapshot and pinned Supabase client', () => {
+test('live teacher directory page loads its versioned assets and pinned Supabase client', () => {
   const html = fs.readFileSync(path.join(root, 'teachers.html'), 'utf8');
   assert.match(html, /data-directory-region="Songdo"/);
   assert.match(html, /data-directory-region="Seoul"/);
   assert.match(html, /@supabase\/supabase-js@2\.57\.4/);
-  assert.match(html, /teacher-directory-data\.js\?v=44/);
-  assert.match(html, /teacher-directory\.css\?v=51/);
-  assert.match(html, /teacher-directory\.js\?v=49/);
+  assert.match(html, /href="teacher-directory\.css\?v=[\w.-]+"/);
+  assert.match(html, /src="teacher-directory\.js\?v=[\w.-]+"/);
   assert.doesNotMatch(html, /src="teacher-carousel\.js/);
 });
 
@@ -404,7 +403,7 @@ test('directory keeps card details semantic and exposes an accessible dialog tri
   assert.match(html, /role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="teacherDialogTitle"[^>]*aria-describedby="teacherDialogDescription"/);
   assert.match(script, /<li class="teacher-summary-item"/);
   assert.match(script, /data-teacher-open aria-haspopup="dialog" aria-controls="teacherProfileDialog"/);
-  assert.match(script, /state\.mode === 'trial'[\s\S]*?무료 체험 신청/);
+  assert.match(script, /state\.mode === 'trial'\s*\?\s*'trial\.html'\s*:\s*'apply\.html'/);
   assert.doesNotMatch(script, /진행 가능한 수업/);
   assert.match(script, /function dialogVideoMarkup/);
   assert.match(script, /role="tablist" aria-label="소개 영상 언어"/);
@@ -438,7 +437,8 @@ test('directory keeps card details semantic and exposes an accessible dialog tri
   assert.match(dialogSource, /requestAnimationFrame\(\(\) => dialogClose\.focus\(\)\)/);
   assert.match(dialogSource, /event\.key === 'Escape'/);
   assert.match(dialogSource, /finishDialogClose[\s\S]*trigger\.focus\(\)/);
-  assert.match(script, /get_public_teacher_directory_v3[\s\S]*get_public_teacher_directory_v2/);
+  assert.match(script, /rpc\('get_public_teacher_directory_v4'/);
+  assert.doesNotMatch(script, /rpc\('get_public_teacher_directory_v[23]'/);
 });
 
 test('v3 RPC exposes only approved media and review schema keeps submissions private', () => {

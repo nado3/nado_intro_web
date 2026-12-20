@@ -101,6 +101,27 @@ html { scroll-behavior:smooth; }
 .home-student-review blockquote footer { margin:20px 0 0; padding:0; background:none; color:#7c8793; font-size:16px; font-weight:600; }
 @media(max-width:600px) { .home-student-review { padding:36px 24px; } .home-review-break { display:none; } }
 
+#price .section-sub { margin-bottom: 1rem; color: #d1dcea; }
+#price .tuition-notes {
+  max-width: 720px;
+  margin: 0 auto 2.5rem;
+  text-align: center;
+  color: #d1dcea;
+  font-size: .92rem;
+  line-height: 1.6;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+#price .tuition-discount {
+  margin: 0 auto .7rem;
+  padding: .8rem 1rem;
+  border-radius: 14px;
+  background: rgb(143 193 255 / 10%);
+  color: #edf5ff;
+}
+#price .tuition-discount strong { display: block; color: #a9d4ff; font-size: 1rem; }
+#price .tuition-discount span { display: inline-block; }
+
 /* Compact tuition copy after removal of the recommendation boxes. */
 #price .tier-card { padding:28px 24px; }
 #price .tier-period { margin-bottom:14px; }

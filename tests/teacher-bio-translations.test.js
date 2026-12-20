@@ -3,24 +3,34 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const root=path.join(__dirname,'..');
-const ctx={};ctx.window=ctx;vm.createContext(ctx);
-for(const file of ['teacher-directory-data.js','teacher-bio-translations.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
-test('all 20 public introductions have English defaults and Korean translations',()=>{
- assert.equal(ctx.NADO_TEACHER_DIRECTORY_FALLBACK.length,20);
- for(const teacher of ctx.NADO_TEACHER_DIRECTORY_FALLBACK){
-  const bio=ctx.nadoTeacherBio(teacher);assert.ok(bio,teacher.displayName);
-  assert.match(bio.en,/[A-Za-z]/);assert.doesNotMatch(bio.en,/[가-힣]/);assert.match(bio.ko,/[가-힣]/);
- }
-});
-test('edited live introductions never receive a stale translation',()=>{
- const teacher=ctx.NADO_TEACHER_DIRECTORY_FALLBACK[0];
- assert.equal(ctx.nadoTeacherBio({...teacher,bio:teacher.bio+' Updated.'}),null);
- assert.ok(ctx.nadoTeacherBio({...teacher,name:teacher.displayName,bio:'  '+teacher.bio+'\n'}));
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const ctx = {};
+ctx.window = ctx;
+vm.createContext(ctx);
+for (const file of ['teacher-bio-translations.js', 'teacher-directory.js']) vm.runInContext(read(file), ctx);
+const { normalizeTeacher } = ctx.NADO_TEACHER_DIRECTORY_TESTING;
+const en = "Let's study together.";
+const ko = '함께 공부해요.';
+const row = { display_name: 'Example', bio_en: en, bio_ko: ko, available_languages: ['en'] };
+const intro = input => ctx.nadoTeacherBio(normalizeTeacher(input, 'Songdo'));
+
+test('both originals display English first, independent of teaching languages', () => {
+  for (const bio of [en, ko, '  ' + en + '\n']) {
+    const pair = intro({ ...row, bio });
+    assert.equal(pair?.en, en);
+    assert.equal(pair?.ko, ko);
+  }
 });
 
-test('Abhinay live wording supports translation even with English-only teaching languages',()=>{
- const row=ctx.NADO_TEACHER_DIRECTORY_FALLBACK.find(t=>t.displayName==='Abhinay');
- const live={name:'Abhinay',languages:['English'],bio:row.bio.replace('at George Mason University','in George Mason University Korea')};
- assert.ok(ctx.nadoTeacherBio(live)?.ko);
+test('an edited introduction, unreviewed namesake or missing language never reuses old copy', () => {
+  for (const change of [{ bio: 'New intro.' }, { bio: '' }, { bio_ko: '' }, { bio_ko: en }, { bio_en: ko }]) {
+    assert.equal(intro({ ...row, bio: en, ...change }), null);
+  }
+  assert.equal(intro({ display_name: row.display_name, bio: en }), null);
+});
+
+test('public scripts contain no archived introduction table or time/version identifiers', () => {
+  for (const file of ['teacher-bio-translations.js','homepage-teacher-carousel.js','teacher-directory.js','js/teacher-photos.js']) {
+    assert.doesNotMatch(read(file), /const entries = \[\s*\{|profile-\d{10,}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/i);
+  }
 });

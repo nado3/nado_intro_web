@@ -55,13 +55,13 @@
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hideHelp(); });
   dialog.addEventListener('close', () => hideHelp());
-  const triggers = Array.from(document.querySelectorAll('[data-application-chooser]'));
   const closeButton = dialog.querySelector('[data-application-chooser-close]');
   const firstChoice = dialog.querySelector('.application-path-dialog__option');
   let returnFocus = null;
 
   let directAction = null;
-  function showChoices(options) {
+  // Direct application links use native navigation. Only explicit API calls open this dialog.
+  function showChoices(options = {}) {
     returnFocus = options.trigger || document.activeElement;
     directAction = options.onDirect || null;
     const kind = options.kind || 'regular';
@@ -70,7 +70,6 @@
       url.searchParams.set('lesson_kind',kind);
       if (index===1) url.searchParams.set('mode',kind);
       if (kind === 'trial') url.searchParams.set('trial_type','paid');
-      else if (options.trialType) url.searchParams.set('trial_type',options.trialType);
       if (new URL(location.href).searchParams.get('test')==='1') url.searchParams.set('test','1');
       link.href=url.href;
     });
@@ -82,13 +81,6 @@
     window.requestAnimationFrame(() => firstChoice?.focus());
   }
 
-  function openDialog(event) {
-    const target = event.currentTarget;
-    const href = target && target.getAttribute('href');
-    if (!href) return;
-    // The simplified application flow now handles lesson type, plan, and teacher selection inside the form.
-    // Let the original link navigate directly instead of opening the legacy path chooser.
-  }
   firstChoice.addEventListener('click',event=>{
     if (!directAction) return;
     event.preventDefault();
@@ -102,11 +94,6 @@
     else dialog.removeAttribute('open');
   }
 
-  triggers.forEach(trigger => {
-    trigger.setAttribute('aria-haspopup', 'dialog');
-    trigger.setAttribute('aria-controls', dialog.id);
-    trigger.addEventListener('click', openDialog);
-  });
   closeButton?.addEventListener('click', closeDialog);
   dialog.addEventListener('click', event => {
     if (event.target === dialog) closeDialog();

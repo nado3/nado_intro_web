@@ -36,22 +36,6 @@
     fr: 'fr', fra: 'fr', fre: 'fr', french: 'fr', 'français': 'fr', '프랑스어': 'fr',
     ru: 'ru', rus: 'ru', russian: 'ru', 'русский': 'ru', '러시아어': 'ru'
   });
-  const LOCAL_TEACHER_PHOTOS = Object.freeze({
-    abhinay: 'img/abhinay.jpg',
-    amelia: 'img/amelia.jpg',
-    amy: 'img/amy.jpg',
-    anniah: 'img/anniah.jpg',
-    ej: 'img/ej.jpg',
-    hara: 'img/hara.jpg',
-    justina: 'img/justina.jpg',
-    oscar: 'img/oscar.jpg',
-    sophie: 'img/sophie.jpg',
-    tae: 'img/tae.jpg',
-    victoria: 'img/victoria.jpg',
-    vita: 'img/vitalina.jpg',
-    vitalina: 'img/vitalina.jpg'
-  });
-
   function pick() {
     for (let index = 0; index < arguments.length; index += 1) {
       const value = arguments[index];
@@ -384,7 +368,10 @@
       businessEnglish: businessValue === true || businessValue === 1 || String(businessValue).toLocaleLowerCase() === 'true',
       school: normalizeSchool(pick(combined.school, combined.university, combined.university_name, combined.universityName, '')),
       major: String(pick(combined.major, combined.major_name, combined.majorName, '')).trim().replace(/^Busiess$/i, 'Business'),
-      bio: String(pick(combined.bio, combined.short_bio, combined.shortBio, combined.introduction, combined.description, '')).trim().replace(/George Mason Uni(?:v)?ersity Korea/gi, 'George Mason University').replace(/Mason Korea(?: \(Songdo\))?/gi, 'George Mason University'),
+      bio: String(pick(combined.bio, combined.short_bio, combined.shortBio, combined.introduction, combined.description, '')).trim(),
+      bioEn: String(pick(combined.bio_en, combined.bioEn, '')).trim(),
+      bioKo: String(pick(combined.bio_ko, combined.bioKo, '')).trim(),
+      localPhoto: /^img\/[a-z0-9_-]+\.(?:jpg|png)$/.test(combined.local_photo) ? combined.local_photo : '',
       profilePhotoPath: String(pick(
         combined.profile_photo_path,
         combined.profilePhotoPath,
@@ -444,6 +431,7 @@
   }
 
   function mergeTeacher(previous, next) {
+    const intro = introductionLength(previous) >= introductionLength(next) ? previous : next;
     return {
       id: previous.id || next.id,
       name: previous.name !== '선생님' ? previous.name : next.name,
@@ -454,7 +442,10 @@
       businessEnglish: previous.businessEnglish || next.businessEnglish,
       school: previous.school || next.school,
       major: previous.major || next.major,
-      bio: introductionLength(previous) >= introductionLength(next) ? previous.bio : next.bio,
+      bio: intro.bio,
+      bioEn: intro.bioEn,
+      bioKo: intro.bioKo,
+      localPhoto: previous.profilePhotoPath ? previous.localPhoto : next.localPhoto,
       profilePhotoPath: previous.profilePhotoPath || next.profilePhotoPath,
       videoUrl: previous.videoUrl || next.videoUrl,
       videoUrls: {
@@ -506,12 +497,6 @@
       || key.includes('트리플스트리트');
   }
 
-  // Matching-only teachers appear after the student selects a time, not in the browseable directory.
-  const MATCHING_ONLY_TEACHER_IDS = new Set([
-    '02493d0d-d33e-47cf-92bb-a15f3c58aad9', // Jina
-    '579dea10-77ab-4399-bab4-2234294861f2'  // Doyeon (Economy only)
-  ]);
-
   function teachersForView(teachers, options) {
     const settings = options || {};
     const mode = normalizeDirectoryMode(settings.mode);
@@ -520,7 +505,7 @@
     const effectivePlan = mode === 'trial' && trialType === 'free' ? 'economy' : requestedPlan;
 
     return (Array.isArray(teachers) ? teachers : []).reduce((result, teacher) => {
-      if (!teacher || MATCHING_ONLY_TEACHER_IDS.has(String(teacher.id || ''))) return result;
+      if (!teacher) return result;
       if (effectivePlan && !teacherPlanGroups(teacher).includes(effectivePlan)) return result;
       if (mode !== 'trial' || trialType === 'paid') {
         if (bookableAvailabilityCount(teacher) < 1) return result;
@@ -916,14 +901,6 @@
   let dialogClose;
   let timetableCleanup = null;
 
-  function localPhotoFor(name) {
-    const key = String(name || '').trim().toLocaleLowerCase();
-    const direct = ownValue(LOCAL_TEACHER_PHOTOS, key);
-    if (direct) return direct;
-    const matchingKey = Object.keys(LOCAL_TEACHER_PHOTOS).find(candidate => key === candidate || key.startsWith(`${candidate} `));
-    return matchingKey ? ownValue(LOCAL_TEACHER_PHOTOS, matchingKey) : '';
-  }
-
   function safeHttpUrl(value) {
     const raw = String(value || '').trim();
     if (!raw) return '';
@@ -968,7 +945,7 @@
 
   function avatarMarkup(teacher, large) {
     const remote = publicPhotoUrl(teacher.profilePhotoPath);
-    const local = localPhotoFor(teacher.name);
+    const local = teacher.localPhoto || '';
     const initialUrl = remote || local;
     const fallback = remote && local && remote !== local ? local : '';
     const initial = escapeHtml((teacher.name || 'T').charAt(0).toUpperCase());
@@ -1470,18 +1447,10 @@
 
   async function fetchLiveTeachers(region, force) {
     if (state.inFlight[region]) return state.inFlight[region];
-    state.inFlight[region] = Promise.resolve(getClient().rpc('get_public_teacher_directory_v3', { p_region: region }))
-      .then(async response => {
-        if (response.error) {
-          if (!isMissingDirectoryV3Error(response.error)) throw response.error;
-          const fallbackResponse = await getClient().rpc('get_public_teacher_directory_v2', { p_region: region });
-          if (fallbackResponse.error) throw fallbackResponse.error;
-          fallbackResponse.data = withoutUnreviewedLegacyVideos(fallbackResponse.data);
-          return fallbackResponse;
-        }
-        return response;
-      })
+    // Fail closed if the curated directory is unavailable.
+    state.inFlight[region] = Promise.resolve(getClient().rpc('get_public_teacher_directory_v4', { p_region: region }))
       .then(response => {
+        if (response.error) throw response.error;
         const teachers = teachersForRegion(response.data, region);
         state.liveCache[region] = teachers;
         return teachers;
@@ -1836,7 +1805,7 @@
             <div class="teacher-summary-tags teacher-dialog-keywords" aria-label="선생님 키워드">${(global.nadoTeacherProfile?.(teacher)?.keywords || teacher.tags || []).map(tag => global.nadoTeacherTagMarkup?.(tag) || `<span>${escapeHtml(tag)}</span>`).join('')}</div>
           </div>
         </div>
-        <section class="teacher-introduction"${translatedBio ? ' role="button" tabindex="0" aria-pressed="false" aria-label="자기소개 한국어로 보기"' : ''}><div class="bio-heading"><h3>자기소개</h3>${translatedBio ? '<span class="bio-language-hint">눌러서 한국어로 보기</span>' : ''}</div><p class="teacher-dialog-description" id="teacherDialogDescription" lang="en">${escapeHtml(description)}</p></section>
+        <section class="teacher-introduction"${translatedBio ? ' role="button" tabindex="0" aria-pressed="false" aria-label="자기소개 한국어로 보기"' : ''}><div class="bio-heading"><h3>자기소개</h3>${translatedBio ? '<span class="bio-language-hint">눌러서 한국어로 보기</span>' : ''}</div><p class="teacher-dialog-description" id="teacherDialogDescription" lang="${/[가-힣]/.test(description) ? 'ko' : 'en'}">${escapeHtml(description)}</p></section>
         ${video}
         <section class="teacher-dialog-detail teacher-region-details" aria-labelledby="teacherDialogAreasTitle">
           <h3 id="teacherDialogAreasTitle">수업 가능 지역·시간</h3>

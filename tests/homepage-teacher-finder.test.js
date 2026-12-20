@@ -15,10 +15,10 @@ const homepageCss = read('homepage-teacher-finder.css');
 const directoryCss = read('teacher-directory.css');
 const siteNav = read('site-nav.js');
 
-test('homepage restores the original hero and current-teacher card deck', () => {
+test('homepage hero links directly to regular and paid trial forms alongside the current-teacher deck', () => {
   assert.match(homepage, /<section class="hero" id="about">/);
   assert.match(homepage, /진짜 영어는/);
-  assert.match(homepage, /1분 만에 신청하기/);
+  assert.match(homepage, /class="hero-buttons">\s*<a [^>]*href="apply\.html">정규수업 신청하기<\/a>/);
   assert.match(homepage, /href="trial\.html\?lesson_kind=trial">1회 체험수업 신청하기/);
   assert.match(homepage, /id="randomTeachers"/);
   assert.doesNotMatch(homepage, /id="teacher-finder"/);
@@ -26,15 +26,15 @@ test('homepage restores the original hero and current-teacher card deck', () => 
   assert.doesNotMatch(homepage, /data-homepage-teacher-carousel/);
 });
 
-test('homepage teacher deck is generated from the current fallback instead of stale hardcoded teachers', () => {
-  assert.match(homepage, /teacher-directory-data\.js\?v=44/);
-  assert.match(homepage, /homepage-teacher-carousel\.js\?v=49/);
-  assert.ok(homepage.indexOf('teacher-directory-data.js?v=44') < homepage.indexOf('homepage-teacher-carousel.js?v=49'));
-  assert.match(carousel, /NADO_TEACHER_DIRECTORY_FALLBACK/);
+test('homepage deck gets one compact live result without the old roster or schedules', () => {
+  assert.doesNotMatch(homepage, /teacher-directory-data\.js/);
+  assert.match(homepage, /homepage-teacher-carousel\.js\?v=[\w-]+/);
+  assert.match(carousel, /rpc\('get_public_teacher_cards'\)/);
+  assert.doesNotMatch(carousel, /NADO_TEACHER_DIRECTORY_FALLBACK|teacher_directory_v|\.availability/);
   assert.match(carousel, /document\.getElementById\('randomTeachers'\)/);
   assert.match(carousel, /teacher\.displayName/);
   assert.match(carousel, /teacher\.profilePhotoPath/);
-  assert.match(carousel, /teacher\.regions/);
+  assert.match(carousel, /teacher\.region/);
   assert.doesNotMatch(carousel, /const teachers\s*=\s*\[/);
   assert.match(carousel, /event\.key === 'Enter' \|\| event\.key === ' '/);
 });
@@ -48,16 +48,21 @@ test('homepage cards open profiles without carousel controls', () => {
   assert.match(carousel, /location\.assign\(url\.href\)/);
 });
 
-test('only explicit regular-application triggers open the accessible two-path chooser', () => {
+test('direct application links never announce a popup and the explicit chooser keeps its dialog semantics', () => {
   assert.match(homepage, /<dialog class="application-path-dialog" id="applicationPathDialog" aria-labelledby="applicationPathTitle" aria-describedby="applicationPathIntro">/);
-  assert.match(homepage, /href="apply\.html" data-application-chooser>1분 만에 신청하기/);
+  for (const file of ['index.html', 'teachers.html', 'how.html', 'faq.html', 'story.html', 'terms.html', 'privacy.html']) {
+    const links = read(file).match(/<a\b[^>]*href="(?:apply|trial)\.html[^"]*"[^>]*>/g) || [];
+    assert.ok(links.length > 0, file);
+    for (const link of links) assert.doesNotMatch(link, /aria-haspopup|aria-controls|data-application-chooser/, file);
+  }
   assert.match(homepage, /<strong>1\. 바로 신청하기<\/strong>/);
   assert.match(homepage, /<strong>2\. 선생님 둘러보고 신청하기<\/strong>/);
   assert.match(homepage, /href="apply\.html">\s*<strong>1\./);
   assert.match(homepage, /href="teachers\.html">\s*<strong>2\./);
   assert.match(homepage, /href="trial\.html\?lesson_kind=trial">1회 체험수업 신청하기/);
   assert.doesNotMatch(homepage, /href="trial\.html" data-application-chooser/);
-  assert.match(chooser, /querySelectorAll\('\[data-application-chooser\]'\)/);
+  assert.doesNotMatch(chooser, /\[data-application-chooser\]|setAttribute\(['"]aria-haspopup/);
+  assert.match(chooser, /window\.NADOApplicationChooser\s*=\s*Object\.freeze\(\{open:showChoices\}\)/);
   assert.match(chooser, /event\.preventDefault\(\)/);
   assert.match(chooser, /dialog\.showModal\(\)/);
   assert.match(chooser, /returnFocus\?\.isConnected && returnFocus\.getClientRects\(\)\.length/);
@@ -74,7 +79,7 @@ test('teacher page owns the finder controls, region picker, directory, and profi
   assert.match(teachersPage, /id="teacherDirectoryGrid"/);
   assert.match(teachersPage, /id="teacherProfileDialog"/);
   assert.match(teachersPage, /homepage-teacher-finder\.css\?v=11/);
-  assert.match(teachersPage, /homepage-teacher-finder\.js\?v=39/);
+  assert.match(teachersPage, /homepage-teacher-finder\.js\?v=[\w-]+/);
 
   assert.ok(teachersPage.indexOf('teacherRegionPicker') < teachersPage.indexOf('teacherDirectoryGrid'));
 });
@@ -111,10 +116,9 @@ test('narrow phones keep the trial call-to-action and promotion inside the hero'
 });
 
 test('regular Songdo choice includes the designated-location discount without putting it on trial cards', () => {
-  assert.match(teachersPage, /finder-discount-note">\*송도 지정 장소 수업 시 월 1만원 할인/);
+  assert.match(teachersPage, /class="finder-discount-note" hidden>IGC·트리플스트리트에서 정규 수업 시 월 1만원 할인/);
+  assert.match(controller, /\.finder-discount-note'\)\.hidden = paidTrial \|\| selectedRegion !== 'Songdo'/);
   assert.match(directoryCss, /#teacher-finder\[data-finder-mode="trial"\] \.teacher-region-option__benefit\s*\{\s*display:\s*none/);
-  const freeTrialCard = teachersPage.match(/data-trial-type="free"[\s\S]*?<\/button>/)?.[0] || '';
-  assert.doesNotMatch(freeTrialCard, /월 1만원 할인/);
 });
 
 test('local previews keep analytics and manual submissions out of production', () => {

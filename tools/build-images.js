@@ -7,8 +7,7 @@ const root = path.resolve(__dirname, '..');
 const run = (...args) => execFileSync('magick', args, {
   cwd: root, env: { ...process.env, MAGICK_THREAD_LIMIT: '2' }
 });
-const source = fs.readFileSync(path.join(root, 'teacher-directory-data.js'), 'utf8');
-const photos = new Set([...source.matchAll(/"profilePhotoPath"\s*:\s*"(img\/[\w-]+\.(?:jpg|png))"/g)].map(match => match[1]));
+const photos = new Set(require('./local-photos.json'));
 if (!photos.size) throw new Error('No local teacher photos found');
 fs.mkdirSync(path.join(root, 'img/previews'), { recursive: true });
 for (const input of photos) {

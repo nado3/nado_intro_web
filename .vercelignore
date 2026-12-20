@@ -1,0 +1,36 @@
+supabase/
+tools/
+tests/
+nado_intro_web-main 2/
+nado_error_logging_changed_files/
+nado_intro-web-v13-update-only-4-files/
+*.md
+README.txt
+# Old local portraits are no longer used by the website.
+img/amelia.jpg
+img/previews/amelia-*.webp
+img/amy.jpg
+img/previews/amy-*.webp
+img/anniah.jpg
+img/previews/anniah-*.webp
+img/braydon.png
+img/previews/braydon-*.webp
+img/ej.jpg
+img/previews/ej-*.webp
+img/hara.jpg
+img/previews/hara-*.webp
+img/hyunwoo.jpg
+img/previews/hyunwoo-*.webp
+img/justina.jpg
+img/previews/justina-*.webp
+img/may.jpg
+img/previews/may-*.webp
+img/oscar.jpg
+img/previews/oscar-*.webp
+img/sophie.jpg
+img/previews/sophie-*.webp
+img/valeria.jpg
+img/previews/valeria-*.webp
+img/justina.png
+img/martin.png
+img/vero.png

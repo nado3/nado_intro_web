@@ -14,15 +14,8 @@
   const client = window.supabase.createClient(config.SUPABASE_URL, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
   });
-  const results = await Promise.all(['Songdo', 'Seoul'].map(async region => {
-    let result = await client.rpc('get_public_teacher_directory_v3', { p_region: region });
-    if (result.error && ['PGRST202', '42883'].includes(result.error.code)) {
-      result = await client.rpc('get_public_teacher_directory_v2', { p_region: region });
-    }
-    if (result.error) throw result.error;
-    return result.data || [];
-  }));
-  const liveRows = results.flat();
+  const { data, error } = await client.rpc('get_public_teacher_cards');
+  if (error) throw error;
   function publicPhotoUrl(path) {
     const raw = String(path || '').trim();
     if (!raw) return '';
@@ -42,88 +35,18 @@
       return '';
     }
   }
-  // A teacher can appear in both regions. Don't guess which photo to use for namesakes.
-  const liveByName = new Map();
-  liveRows.forEach(row => {
-    const name = String(row.display_name || '').trim().toLocaleLowerCase();
-    const existing = liveByName.get(name);
-    if (liveByName.has(name) && (!row.teacher_id || existing?.teacher_id !== row.teacher_id)) {
-      liveByName.set(name, null);
-    } else if (!existing?.profile_photo_path) {
-      liveByName.set(name, row);
-    }
-  });
-  const snapshot = Array.isArray(window.NADO_TEACHER_DIRECTORY_FALLBACK)
-    ? window.NADO_TEACHER_DIRECTORY_FALLBACK : [];
-  const source = snapshot.filter(teacher => (
-    liveByName.has(String(teacher.displayName || '').trim().toLocaleLowerCase())
-    && !['jina', 'doyeon', 'doyeon kim'].includes(String(teacher.displayName || '').trim().toLocaleLowerCase())
-  ));
-  // New teachers should not require editing the old 2026-09 snapshot. Build
-  // their cards from the same live, bookable records as the teacher directory.
-  const featuredIds = new Set([
-    '8269aeda-cccd-4347-8f0e-dc36f7fe0b7e', // Catherine Min
-    'd578f9ff-948d-43e7-8fb0-5fa25ed96e09', // Dario
-    '84e54e5e-f7c6-472c-be7b-3a214c835262', // Taylor
-    '10260edb-7eeb-480b-9de4-c0b165b1fb19', // Shamika
-    '8f59b70e-27c6-4d3b-a75c-7dd906096cea', // Wonik
-    '90c6674c-4c12-47e1-a09c-8015575a87fd', // Seohyun Kim
-    '8f22333c-98a7-4870-8263-a9cc7d750a94', // Mariem
-    'e8f0dc31-e1d9-4009-8874-f5e4f50801a7'  // Shinbee
-  ]);
-  const liveFeatured = new Map();
-  liveRows.forEach(row => {
-    const id = String(row.teacher_id || '').trim();
-    if (!featuredIds.has(id)) return;
-    if (!liveFeatured.has(id)) {
-      liveFeatured.set(id, {
-        id,
-        displayName: row.display_name,
-        school: row.school || '',
-        major: row.major || '',
-        profilePhotoPath: '',
-        regions: {},
-        tags: []
-      });
-    }
-    const teacher = liveFeatured.get(id);
-    const region = results[0].includes(row) ? 'Songdo' : 'Seoul';
-    teacher.regions[region] = { availability: (row.availability || []).map(slot => ({
-      startTime: slot.start_time,
-      endTime: slot.end_time
-    })) };
-    if (!teacher.profilePhotoPath) teacher.profilePhotoPath = publicPhotoUrl(row.profile_photo_path);
-  });
-  const existingNames = new Set(source.map(teacher => String(teacher.displayName || '').trim().toLocaleLowerCase()));
-  liveFeatured.forEach(teacher => {
-    if (!existingNames.has(String(teacher.displayName || '').trim().toLocaleLowerCase())) source.push(teacher);
-  });
-  function timeToMinutes(value) {
-    const match = String(value || '').match(/^(\d{1,2}):(\d{2})$/);
-    if (!match) return null;
-    const hours = Number(match[1]);
-    const minutes = Number(match[2]);
-    if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || hours > 24 || minutes < 0 || minutes > 59) return null;
-    return hours * 60 + minutes;
-  }
-
-  function hasBookableAvailability(teacher) {
-    if (!teacher || !teacher.regions) return false;
-    return Object.values(teacher.regions).some(region => (
-      region && Array.isArray(region.availability) && region.availability.some(slot => {
-        const start = timeToMinutes(slot && slot.startTime);
-        const end = timeToMinutes(slot && slot.endTime);
-        return start !== null && end !== null && end - start >= 60;
-      })
-    ));
-  }
-
-  const teachers = source.filter(teacher => (
-    teacher
-    && teacher.displayName
-    && teacher.profilePhotoPath
-    && hasBookableAvailability(teacher)
-  ));
+  // Regions, current photo versions and matching-only exclusions come from
+  // the same live directory used by the profile dialog.
+  const teachers = (Array.isArray(data) ? data : []).map(row => ({
+    displayName: String(row.display_name || '').trim(),
+    school: row.school || '',
+    major: row.major || '',
+    profilePhotoPath: publicPhotoUrl(row.profile_photo_path),
+    localPhoto: /^img\/[a-z0-9_-]+\.(?:jpg|png)$/.test(row.local_photo) ? row.local_photo : '',
+    region: row.region,
+    featured: row.featured === true
+  })).filter(teacher => teacher.displayName && teacher.profilePhotoPath
+    && ['Songdo', 'Seoul'].includes(teacher.region));
 
   if (!teachers.length) {
     deck.closest('.hero-right')?.setAttribute('hidden', '');
@@ -155,20 +78,13 @@
     return '';
   }
 
-  function planLabel(value) {
-    return ({ economy: 'Economy', standard: 'Standard', premium: 'Premium' })[value] || '';
-  }
-
-  // Keep both newly added teachers visibly near the start of the rotating deck.
   const orderedTeachers = [
-    ...teachers.filter(teacher => featuredIds.has(String(teacher.id || ''))),
-    ...shuffled(teachers.filter(teacher => !featuredIds.has(String(teacher.id || ''))))
+    ...teachers.filter(teacher => teacher.featured),
+    ...shuffled(teachers.filter(teacher => !teacher.featured))
   ];
   deck.innerHTML = orderedTeachers.map((teacher, index) => {
-    const live = liveByName.get(String(teacher.displayName).trim().toLocaleLowerCase());
-    const original = publicPhotoUrl(teacher.profilePhotoPath);
-    const photoSrc = publicPhotoUrl(live?.profile_photo_path) || original;
-    const fallback = photoSrc !== original && /^(?:\.\/)?img\//i.test(original) ? original : '';
+    const photoSrc = teacher.profilePhotoPath;
+    const fallback = teacher.localPhoto;
     const isFlag=label=>/^[\u{1F1E6}-\u{1F1FF}]{2}$/u.test(label);
     const keywords=(window.nadoTeacherProfile?.(teacher).keywords || teacher.tags || []).filter(label=>label&&!isFlag(label));
     const isLevel=label=>/초보|초급|중급|고급/.test(label);
@@ -221,7 +137,7 @@
       });
     }));
     if (window.NADO_PHOTOS?.load) {
-      window.NADO_PHOTOS.load(photo, photoSrc, 320, photoFallback);
+      window.NADO_PHOTOS.load(photo, photoSrc, 320, photoFallback, true);
     } else {
       photo.src = photoSrc;
     }
@@ -248,9 +164,8 @@
   window.NADOOpenHomeTeacher = (index) => {
     const teacher = orderedTeachers[index];
     if (!teacher) return;
-    const region = ['Songdo', 'Seoul'].find(key => teacher.regions[key]?.availability?.length);
     const url = new URL('teachers.html', location.href);
-    url.searchParams.set('region', region || 'Songdo');
+    url.searchParams.set('region', teacher.region);
     url.searchParams.set('teacher', teacher.displayName);
     location.assign(url.href);
   };
@@ -271,7 +186,6 @@
     if (deck.isConnected) window.NADOLoadHomeTeacherPhoto(deck.querySelector('[data-homepage-teacher-photo]'));
   });
   }
-  // Never reveal snapshot cards before the live active directory is verified.
   const start = () => initialize().catch(error => {
     deck.closest('.hero-right')?.setAttribute('hidden', '');
     console.warn('NADO home teachers could not be loaded.', error);

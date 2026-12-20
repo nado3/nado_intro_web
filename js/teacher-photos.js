@@ -3,19 +3,6 @@
 
   const sizes = new Set([320, 400, 800]);
   const loads = new WeakMap();
-  // Published home cards have hand-selected local photos. Reuse them only
-  // for the upload version seen at publication. A new upload takes precedence.
-  const homeVersions = new Map([
-    ['img/abhinay.jpg', 'profile-1787541046588.jpg'],
-    ['img/tae.jpg', 'profile-1787541127043.jpg'],
-    ['img/victoria.jpg', 'profile-1787464998571.jpg'],
-    ['img/vitalina.jpg', 'profile-1787542666901.jpg'],
-    ['img/hayden.jpg', 'profile-1789024108233.jpg'],
-    ['img/yerin.jpg', 'profile-1789622935359.jpg'],
-    ['img/hyesung.jpg', 'profile-1792325484343.jpg'],
-    ['img/selena.jpg', 'profile-1792647627804.jpg']
-  ]);
-
   function photoUrl(raw) {
     if (!raw) return null;
     try {
@@ -26,7 +13,7 @@
     }
   }
 
-  function choices(original, size, backup) {
+  function choices(original, size, backup, currentCrop = false) {
     const config = global.NADO_MEMBER_CONFIG || {};
     const storage = photoUrl(config.SUPABASE_URL);
     const bucket = String(config.PROFILE_PHOTO_BUCKET || 'profile-photos').replace(/^\/+|\/+$/g, '');
@@ -60,15 +47,15 @@
       urls.add(url.href);
     }
 
-    if (size === 320 && isPublicPhoto(source) && !source.search &&
-        homeVersions.get(backup) === source.pathname.split('/').pop()) add(fallback);
+    // Only the card RPC can confirm that this crop belongs to the current upload.
+    if (size === 320 && currentCrop && isPublicPhoto(source) && !source.search) add(fallback);
     add(source);
     add(fallback);
     return Array.from(urls);
   }
 
-  function load(image, original, size, backup) {
-    const urls = choices(original, sizes.has(size) ? size : 400, backup);
+  function load(image, original, size, backup, currentCrop = false) {
+    const urls = choices(original, sizes.has(size) ? size : 400, backup, currentCrop);
     const key = JSON.stringify(urls);
     const previous = loads.get(image);
     if (previous?.key === key) return;

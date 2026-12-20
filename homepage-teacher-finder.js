@@ -17,7 +17,7 @@
   function render() {
     picker.hidden = false;
     root.dataset.finderMode = paidTrial ? 'trial' : 'regular';
-    root.querySelector('.finder-discount-note').hidden = paidTrial;
+    root.querySelector('.finder-discount-note').hidden = paidTrial || selectedRegion !== 'Songdo';
     const teacherType=api()?.getState().teacherType || '';
     root.querySelectorAll('[data-teacher-type]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.teacherType===teacherType)));
     selection.hidden = true;
