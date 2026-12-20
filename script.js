@@ -72,6 +72,12 @@ function freqLabel(freq){
   return freq;
 }
 function placeLabel(a){
+  // Directory applications already carry the chosen display label, even offline.
+  if (a.selection_source === 'teacher-directory' && a.selected_area) {
+    const city = a.selected_region === 'Songdo' ? '송도' : '서울';
+    return a.selected_area === city || a.selected_area.startsWith(city + ' ')
+      ? a.selected_area : city + ' · ' + a.selected_area;
+  }
   if (a.placeType === 'IGC 인천글로벌캠퍼스' || a.placeType === '송도 트리플스트리트') return a.placeType;
   if (a.placeType === '송도 할인 장소') {
     return '송도 지정 장소' + (a.songdoPlace ? ' · ' + a.songdoPlace : '');
@@ -217,7 +223,7 @@ const DIRECTORY_DAY_LABELS = Object.freeze({
 const DIRECTORY_DAY_INDEXES = Object.freeze({ '일': 0, '월': 1, '화': 2, '수': 3, '목': 4, '금': 5, '토': 6 });
 const DIRECTORY_SEOUL_AREA_CODES = Object.freeze({
   '강남': 'Gangnam', '서초': 'Seocho', '대치': 'Daechi', '잠실': 'Jamsil', '한티': 'Hanti',
-  '홍대': 'Hongdae', '합정': 'Hapjeong', '신촌': 'Sinchon', '용산': 'Yongsan',
+  '홍대': 'Hongdae', '합정': 'Hapjeong', '신촌': 'Sinchon', '용산': 'Yongsan', '성수': 'Seongsu',
   '영등포구': 'Yeongdeungpo-gu', '선유도': 'Seonyudo', '양천구': 'Yangcheon-gu', '양천': 'Yangcheon-gu',
   '3호선 인근': 'Line 3 vicinity'
 });
@@ -394,17 +400,26 @@ const DIRECTORY_SELECTION = parseDirectorySelection(window.location.search, {
 
 const DIRECTORY_TIME_CHOICES = (() => {
   if (!DIRECTORY_SELECTION) return [];
+  const params = new URLSearchParams(location.search);
+  let time = params.get('preferred_time');
+  // Earlier directory links stored the chosen start only inside time_choices.
   try {
-    const raw = JSON.parse(new URLSearchParams(location.search).get('time_choices') || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw.slice(0,1).map(query => {
-      const slot = parseDirectorySelection(query,{pageMode:TRIAL_MODE?'trial':'regular',localTestMode:LOCAL_TEST_MODE});
-      const time = new URLSearchParams(query).get('preferred_time');
-      if (!slot || slot.teacherId!==DIRECTORY_SELECTION.teacherId || slot.region!==DIRECTORY_SELECTION.region || slot.area!==DIRECTORY_SELECTION.area || slot.plan!==DIRECTORY_SELECTION.plan || !/^\d{2}:(00|30)$/.test(time || '')) return null;
-      if(directoryTimeMinutes(time)<directoryTimeMinutes(slot.start)||directoryTimeMinutes(time)+60>directoryTimeMinutes(slot.end))return null;
-      return {...slot,preferredTime:time};
-    }).filter(Boolean);
+    if (params.has('time_choices')) {
+      const raw = JSON.parse(params.get('time_choices'));
+      if (!Array.isArray(raw) || !raw.length) return [];
+      const slot = parseDirectorySelection(raw[0], {pageMode:TRIAL_MODE?'trial':'regular', localTestMode:LOCAL_TEST_MODE});
+      const fields = ['teacherId', 'region', 'area', 'plan', 'day', 'start', 'end'];
+      if (!slot || fields.some(key => slot[key] !== DIRECTORY_SELECTION[key])) return [];
+      const nestedTime = new URLSearchParams(raw[0]).get('preferred_time');
+      if (time && time !== nestedTime) return [];
+      time = nestedTime;
+    }
   } catch (_) { return []; }
+  if (!/^\d{2}:(00|30)$/.test(time || '')) return [];
+  const start = directoryTimeMinutes(time);
+  if (start < 540 || start < directoryTimeMinutes(DIRECTORY_SELECTION.start)
+    || start + 60 > directoryTimeMinutes(DIRECTORY_SELECTION.end)) return [];
+  return [{ ...DIRECTORY_SELECTION, preferredTime: time }];
 })();
 const DIRECTORY_PREFERRED_DATE = (() => {
   if (!DIRECTORY_SELECTION || DIRECTORY_TIME_CHOICES.length !== 1) return '';
@@ -415,13 +430,24 @@ const DIRECTORY_PREFERRED_DATE = (() => {
     && window.NADO_LESSON_TIME_POLICY.isAllowed(value, slot.preferredTime) ? value : '';
 })();
 function directorySlots() { return DIRECTORY_TIME_CHOICES.length ? DIRECTORY_TIME_CHOICES : DIRECTORY_SELECTION ? [DIRECTORY_SELECTION] : []; }
+function canChooseTwoHours() {
+  if (TRIAL_MODE) return false;
+  if (!DIRECTORY_SELECTION) return true;
+  const slot = directorySlots()[0];
+  const start = slot.preferredTime || answers.firstLessonOptions?.[0]?.time || slot.start;
+  return Math.max(540, directoryTimeMinutes(start)) + 120 <= directoryTimeMinutes(slot.end);
+}
 function slotForOption(option) {
   const start=directoryTimeMinutes(option.time), duration=answers.duration?.index===1?120:60;
   return directorySlots().find(slot=>isValidDirectoryStartDate(option.date,slot.day) && start>=directoryTimeMinutes(slot.start) && start+duration<=directoryTimeMinutes(slot.end) && (!slot.preferredTime || slot.preferredTime===option.time));
 }
 
 function directoryReturnHref() {
-  return directoryReturnHrefFor(DIRECTORY_SELECTION, TRIAL_MODE, answers.trialType);
+  const href = directoryReturnHrefFor(DIRECTORY_SELECTION, TRIAL_MODE, answers.trialType);
+  if (DIRECTORY_SELECTION?.region !== 'Seoul' || DIRECTORY_SELECTION.area.includes('·')) return href;
+  const url = new URL(href, window.location.href);
+  url.searchParams.set('seoul_area', DIRECTORY_SELECTION.area);
+  return 'teachers.html' + url.search + url.hash;
 }
 
 let current = 0;
@@ -492,9 +518,7 @@ if (DIRECTORY_SELECTION) {
     place: [isPaidDirectoryTrial ? paidTrialPlaceType : regularPlaceType],
     placeType: isPaidDirectoryTrial ? paidTrialPlaceType : regularPlaceType,
     songdoPlace: isSongdo && (!TRIAL_MODE && songdoDiscountApplies) ? songdoArea : '',
-    preferredPlace: isPaidDirectoryTrial
-      ? selectedAreaDisplay
-      : (isSongdo && !songdoDiscountApplies ? selectedAreaDisplay : ''),
+    preferredPlace: isSongdo && (isPaidDirectoryTrial || !songdoDiscountApplies) ? selectedAreaDisplay : '',
     areaCode: isSongdo ? '' : seoulAreaCode,
     selection_source: 'teacher-directory',
     selection_source_kind: DIRECTORY_SELECTION.sourceKind,
@@ -635,20 +659,7 @@ function renderDirectorySelectionSummary() {
   document.body.classList.add('has-directory-selection');
   summary.hidden = false;
   const isPremiumSelection = DIRECTORY_SELECTION.plan === '프리미엄';
-  const selectionTypeLabel = TRIAL_MODE
-    ? '1회 유료 체험'
-    : DIRECTORY_SELECTION.plan;
-  const values = {
-    directorySelectionPlan: DIRECTORY_SELECTION.plan
-      ? selectionTypeLabel + (TRIAL_MODE ? ' · ' + DIRECTORY_SELECTION.plan : '') + ' · ' + durationLabel(answers.duration.index)
-      : '',
-    directorySelectionTime: DIRECTORY_SELECTION.timeLabel,
-    directorySelectionArea: (DIRECTORY_SELECTION.region === 'Songdo' ? '송도' : '서울') + ' · ' + answers.selected_area
-  };
-  Object.keys(values).forEach(id => {
-    const element = document.getElementById(id);
-    if (element) { element.textContent = values[id]; element.parentElement.hidden = !values[id]; }
-  });
+  updateDirectorySelectionDetails();
   const selectionTitle = document.getElementById('directorySelectionTitle');
   if (selectionTitle) selectionTitle.textContent = DIRECTORY_SELECTION.teacherName + ' 선생님';
 
@@ -662,19 +673,19 @@ function renderDirectorySelectionSummary() {
     const buttons = Array.from(durationPicker.querySelectorAll('[data-directory-duration]'));
     buttons.forEach(button => {
       const index = Number(button.dataset.directoryDuration);
-      const unavailable = index === 1 && DIRECTORY_SELECTION.availableMinutes < 120;
+      const unavailable = index === 1 && !canChooseTwoHours();
       button.disabled = unavailable;
       button.setAttribute('aria-disabled', String(unavailable));
       button.addEventListener('click', () => {
-        if (unavailable) return;
+        if (unavailable || (index === 1 && !canChooseTwoHours())) return;
+        answers.payment = false;
         answers.duration = { index };
         buttons.forEach(item => item.setAttribute('aria-pressed', String(Number(item.dataset.directoryDuration) === index)));
-        const plan = document.getElementById('directorySelectionPlan');
-        if (plan) plan.textContent = DIRECTORY_SELECTION.plan + ' · ' + durationLabel(index);
+        updateDirectorySelectionDetails();
       });
     });
     if (help) {
-      const hasDurationConstraint = DIRECTORY_SELECTION.availableMinutes < 120;
+      const hasDurationConstraint = !canChooseTwoHours();
       help.hidden = !hasDurationConstraint;
       help.textContent = hasDurationConstraint
         ? '선택한 가능 시간대에서는 1시간 수업만 신청할 수 있어요.'
@@ -731,6 +742,30 @@ function firstLessonOptionLabel(option) {
   const day = ['일','월','화','수','목','금','토'][new Date(option.date + 'T12:00:00').getDay()];
   return option.date + ' (' + day + ') ' + option.time;
 }
+function firstLessonRangeLabel() {
+  const option = answers.firstLessonOptions?.[0];
+  if (!option) return '';
+  const end = directoryTimeMinutes(option.time) + (answers.duration?.index === 1 ? 120 : 60);
+  return firstLessonOptionLabel(option) + '–' + String(Math.floor(end / 60)).padStart(2, '0')
+    + ':' + String(end % 60).padStart(2, '0');
+}
+function updateDirectorySelectionDetails() {
+  if (!DIRECTORY_SELECTION) return;
+  const values = {
+    directorySelectionPlan: answers.tier
+      ? [answers.tier, freqLabel(answers.frequency), durationLabel(answers.duration?.index)].join(' · ')
+      : '',
+    directorySelectionTime: firstLessonRangeLabel(),
+    directorySelectionArea: placeLabel(answers)
+  };
+  Object.keys(values).forEach(id => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    if (element.textContent !== values[id]) element.textContent = values[id];
+    element.parentElement.hidden = !values[id];
+  });
+}
+
 function validFirstLessonOption(option) {
   if (!option || !parseLocalDateInput(option.date)
     || !window.NADO_LESSON_TIME_POLICY.isAllowed(option.date, option.time)) return false;
@@ -739,7 +774,6 @@ function validFirstLessonOption(option) {
   const duration = answers.duration?.index === 1 ? 120 : 60;
   if (![0,30].includes(minute) || start < 540 || start + duration > 1440) return false;
   if (DIRECTORY_SELECTION) {
-    const toMinutes = value => { const parts = value.split(':').map(Number); return parts[0] * 60 + parts[1]; };
     return Boolean(slotForOption(option));
   }
   return true;
@@ -776,13 +810,7 @@ function ensureFirstLessonSelection() {
 }
 
 function renderHistory(){
-  const planSummary = document.getElementById('directorySelectionPlan');
-  if (planSummary && DIRECTORY_SELECTION) {
-    const durationStep = activeSteps.findIndex(step => step.key === 'duration');
-    const durationChosen = TRIAL_MODE || (durationStep >= 0 && current > durationStep);
-    planSummary.textContent = answers.tier ? answers.tier + (durationChosen && answers.duration ? ' · ' + durationLabel(answers.duration.index) : '') : '';
-    planSummary.parentElement.hidden = !answers.tier;
-  }
+  updateDirectorySelectionDetails();
   historyEl.innerHTML = '';
   for (let i = 0; i < current; i++){
     const step = activeSteps[i];
@@ -900,7 +928,7 @@ function checkValid(step){
   }
   if (step.type === 'firstlesson') return Array.isArray(answers.firstLessonOptions) && answers.firstLessonOptions.length === 1 && answers.firstLessonOptions.every(validFirstLessonOption);
   if (step.type === 'gridtime') return Array.isArray(v) && v.length > 0;
-  if (step.type === 'duration') return v && typeof v.index === 'number';
+  if (step.type === 'duration') return v?.index === 0 || (v?.index === 1 && canChooseTwoHours());
   if (step.type === 'text') return true;
   if (step.type === 'contact') return v && v.name && v.name.trim() && v.phoneValid && v.consent === true;
   if (step.type === 'payment') return v === true;
@@ -1019,7 +1047,7 @@ if (step.type === 'trialType'){
       if (!TRIAL_MODE) {
         inner += ''
           + '<div class="tier-toolbar">'
-          + (answers.placeType === '송도 할인 장소' ? '<span class="tier-toolbar-discount">송도 선택 시 1만원 할인</span>' : '')
+          + (answers.placeType === '송도 할인 장소' ? '<span class="tier-toolbar-discount">송도 지정 장소 1만원 할인</span>' : '')
           + '<div class="tier-toolbar-actions">'
           + '<button type="button" id="freqToggle" aria-label="수업 횟수: ' + answers.frequency + '. 눌러서 변경"' + (showFrequencyScheduleHelp ? ' aria-describedby="frequencyScheduleHelp"' : '') + ' style="background:var(--navy);color:#fff;border:none;padding:.5rem 1.1rem;border-radius:2rem;font-weight:800;font-size:.85rem;cursor:pointer;display:flex;align-items:center;gap:.35rem;">'
           + answers.frequency
@@ -1077,7 +1105,8 @@ if (step.type === 'trialType'){
       const requiresExplicitDuration = Boolean(DIRECTORY_SELECTION && !TRIAL_MODE && !answers.duration);
       let v = answers.duration || { index: requiresExplicitDuration ? -1 : 0 };
       if (v.index < -1 || v.index >= DURATIONS.length) v = { index: requiresExplicitDuration ? -1 : 0 };
-      if (isFreeTrial || (DIRECTORY_SELECTION && DIRECTORY_SELECTION.availableMinutes < 120)) v = { index: 0 };
+      const twoHoursAvailable = canChooseTwoHours();
+      if (!twoHoursAvailable) v = { index: 0 };
       if (v.index >= 0) answers.duration = v;
       else delete answers.duration;
       const price = v.index >= 0 ? calcPrice(tier, v.index, answers.frequency) : 0;
@@ -1090,7 +1119,6 @@ if (step.type === 'trialType'){
           + '<div style="font-size:1.2rem;font-weight:900;color:var(--accent-deep);white-space:nowrap;">무료</div>'
           + '</div>';
       } else {
-        const twoHoursAvailable = !DIRECTORY_SELECTION || DIRECTORY_SELECTION.availableMinutes >= 120;
         inner += ''
           + '<div class="duration-options" role="group" aria-labelledby="questionTitle">'
           + '<button type="button" class="duration-opt ' + (v.index === 0 ? 'selected' : '') + '" data-index="0" aria-pressed="' + (v.index === 0) + '">'
@@ -1309,7 +1337,9 @@ if (step.type === 'trialType'){
       inner += ''
         + '<div class="pay-box premium-consultation-box">'
         + '<div class="pay-row"><span>수업 방식</span><strong>Premium' + (TRIAL_MODE ? ' 1회 체험' : '') + '</strong></div>'
+        + '<div class="pay-row"><span>수업 횟수</span><strong>' + (TRIAL_MODE ? '1회' : answers.frequency) + '</strong></div>'
         + '<div class="pay-row"><span>희망 수업 시간</span><strong>' + durationLabel(d.index) + '</strong></div>'
+        + (!TRIAL_MODE && answers.placeType === '송도 할인 장소' ? '<div class="pay-row pay-discount"><span>송도 지정 장소 할인</span><strong>−₩' + SONGDO_LOCATION_DISCOUNT.toLocaleString() + '</strong></div>' : '')
         + '<div class="pay-row"><span>예상 수업료</span><strong>₩' + estimatedPrice.toLocaleString() + (TRIAL_MODE ? '' : '부터') + '</strong></div>'
         + '</div>'
         + '<div class="qsub premium-consultation-note"><strong>아직 수업이나 결제가 확정되는 단계가 아니에요.</strong><br>'
@@ -1409,6 +1439,7 @@ if (step.type === 'trialType'){
     if (freqToggle) {
       freqToggle.addEventListener('click', () => {
         answers.frequency = answers.frequency === '주 1회' ? '주 2회' : '주 1회';
+        answers.payment = false;
         renderStep();
       });
     }
@@ -1424,14 +1455,11 @@ if (step.type === 'trialType'){
           answers.songdoPlace = '';
         }
         answers.tier = el.dataset.value;
+        if (DIRECTORY_SELECTION) answers.matching_type = answers.tier === '프리미엄' ? 'premium_inquiry' : 'directory_selected';
         if (answers.tier !== '프리미엄' && Array.isArray(answers.goals)) {
           answers.goals = answers.goals.filter(goal => goal !== '비즈니스');
         }
         renderStep();
-        const selectedPlan = document.getElementById('directorySelectionPlan');
-        if (selectedPlan && DIRECTORY_SELECTION && !DIRECTORY_SELECTION.plan) {
-          selectedPlan.textContent = answers.tier + ' · ' + durationLabel(answers.duration.index);
-        }
         focusRenderedChoice('.tier-opt', 'value', answers.tier);
         qcardWrap.querySelector('.tier-opt.selected .premium-tier-select')?.focus({preventScroll:true});
       });
@@ -1457,8 +1485,9 @@ if (step.type === 'trialType'){
         option.addEventListener('click', () => {
           if (option.disabled) return;
           const idx = parseInt(option.dataset.index);
+          if (idx === 1 && !canChooseTwoHours()) return;
           answers.payment = false;
-        answers.duration = { index: idx };
+          answers.duration = { index: idx };
           qcardWrap.querySelectorAll('.duration-opt').forEach(el => {
             el.classList.remove('selected');
             el.setAttribute('aria-pressed', 'false');
@@ -1466,10 +1495,7 @@ if (step.type === 'trialType'){
           option.classList.add('selected');
           option.setAttribute('aria-pressed', 'true');
           document.getElementById('durPrice').innerHTML = isFreeTrial ? '<span style="color:var(--accent-deep);">무료</span>' : '<span style="font-size:.72rem;color:var(--gray);font-weight:600;margin-right:3px;">총액</span>₩' + calcPrice(answers.tier, idx, answers.frequency).toLocaleString();
-          if (DIRECTORY_SELECTION) {
-            const summaryPlan = document.getElementById('directorySelectionPlan');
-            if (summaryPlan) summaryPlan.textContent = answers.tier + ' · ' + durationLabel(idx);
-          }
+          updateDirectorySelectionDetails();
           setNextState(step);
         });
       });
@@ -1669,6 +1695,7 @@ if (step.type === 'trialType'){
 
       answers.firstLessonOptions = [option];
       syncFirstLessonOptions();
+      updateDirectorySelectionDetails();
       setNextState(step);
       renderCalendar();
       document.getElementById('firstLessonError').textContent = '';
@@ -1684,6 +1711,7 @@ if (step.type === 'trialType'){
       if (answers.firstLessonOptions?.some(option => !validFirstLessonOption(option))) {
         answers.firstLessonOptions = [];
         syncFirstLessonOptions();
+        updateDirectorySelectionDetails();
         document.getElementById('firstLessonError').textContent = '선택한 시간이 만료됐어요. ' + window.NADO_LESSON_TIME_POLICY.message;
       }
       timeButtons.forEach(button => {
@@ -2378,6 +2406,8 @@ async function submitToJotform(a) {
     params.append('submission[43]', a.tier === '프리미엄'
       ? (TRIAL_MODE ? 'Premium 체험 상담 요청' : 'Premium 상담 요청')
       : (TRIAL_MODE ? '플랜 선택 체험 신청' : '정규 신청')); // 신청 구분
+    const directArea = a.selection_source === 'teacher-directory' && a.selected_area;
+    const preferredTime = a.firstLessonOptions?.[0]?.time;
     const matchingMeta = [
       '[매칭 정보]',
       'matching_type=' + (a.matching_type || 'manual'),
@@ -2386,15 +2416,17 @@ async function submitToJotform(a) {
       'selection_source=' + (a.selection_source || ''),
       'selection_source_kind=' + (a.selection_source_kind || ''),
       'selected_region=' + (a.selected_region || ''),
-      'selected_area=' + (a.selected_area || '')
+      'selected_area=' + (a.selected_area || ''),
+      // Older directory links can still represent several places at once.
+      ...(directArea && !/또는|[·/,]/.test(directArea) && preferredTime ? ['preferred_time=' + preferredTime] : [])
     ].join('\n');
     params.append('submission[28]', [a.notes || '', a.firstLessonOptions?.length ? '[첫 수업 희망 시간]\n' + a.firstLessonOptions.map(firstLessonOptionLabel).join('\n') : '', matchingMeta].filter(Boolean).join('\n\n')); // 문의사항 + 안전한 내부 매칭 정보
     params.append('submission[62]', a.matching_type || 'manual');     // 매칭 방식
     params.append('submission[63]', a.teacher_name || '');           // 선택 선생님 이름
     params.append('submission[64]', a.teacher_id || '');             // 선택 선생님 UUID
-    const placeDetail = a.placeType === '서울 원하는 장소'
+    const placeDetail = directArea || (a.placeType === '서울 원하는 장소'
       ? [serviceAreaLabel(a.areaCode), a.preferredPlace || ''].filter(Boolean).join(' / ')
-      : (a.preferredPlace || a.songdoPlace || '');
+      : (a.preferredPlace || a.songdoPlace || ''));
     params.append('submission[44]', placeDetail); // 매칭 지역 + 희망/지정 장소 세부정보
   if (navigator.onLine === false) {
     throw createSubmissionError(
@@ -2524,6 +2556,7 @@ function compactFirstLessonSummary(options) {
 function applicationSummaryMarkup() {
   const labels={lessonKind:'수업 종류',ageGroup:'나이대',tier:'수업 플랜',duration:'수업 시간',place:'수업 장소',gender:'성별',level:'영어 수준',goals:'학습 목표',schedule:'희망 시작 시간',referral:'알게 된 경로',notes:'문의사항',contact:'신청자'};
   const rows=activeSteps.filter(step=>!['payment','tier','duration','gender','referral'].includes(step.key)).map(step=>{
+    if (DIRECTORY_SELECTION && step.type === 'firstlesson') return '';
     const value=step.type === 'firstlesson' ? compactFirstLessonSummary(answers.firstLessonOptions || []) : labelFor(step,answers[step.key]);
     return value ? '<div class="pay-row"><span>'+escapeApplicationHtml(labels[step.key]||'선택 내용')+'</span><strong>'+escapeApplicationHtml(value)+'</strong></div>' : '';
   }).join('');
@@ -2532,15 +2565,13 @@ function applicationSummaryMarkup() {
     directSelectionRows += '<div class="pay-row"><span>선생님</span><strong>'+escapeApplicationHtml(answers.teacher_name)+'</strong></div>';
   }
   if (DIRECTORY_SELECTION) {
-    const timeLabel = DIRECTORY_SELECTION.timeLabel || ((answers.schedule || []).join(', '));
-    const areaLabel = answers.selected_area
-      ? ((DIRECTORY_SELECTION.region === 'Songdo' ? '송도' : '서울') + ' · ' + answers.selected_area)
-      : labelFor({ key: 'place', type: 'rank' }, answers.place);
+    const timeLabel = firstLessonRangeLabel();
+    const areaLabel = placeLabel(answers);
     if (timeLabel) {
-      directSelectionRows += '<div class="pay-row"><span>희망 시간대</span><strong>'+escapeApplicationHtml(timeLabel)+'</strong></div>';
+      directSelectionRows += '<div class="pay-row"><span>첫 수업 희망 시간</span><strong>'+escapeApplicationHtml(timeLabel)+'</strong></div>';
     }
     if (areaLabel) {
-      directSelectionRows += '<div class="pay-row"><span>가능 장소</span><strong>'+escapeApplicationHtml(areaLabel)+'</strong></div>';
+      directSelectionRows += '<div class="pay-row"><span>수업 장소</span><strong>'+escapeApplicationHtml(areaLabel)+'</strong></div>';
     }
   }
   return '<div class="pay-box application-summary-box">'+rows+directSelectionRows+'</div>';
@@ -2631,6 +2662,7 @@ async function showSuccess(){
     no_preference: '선생님 유형 무관'
   };
   const receiptDetails = {
+    firstLesson: DIRECTORY_SELECTION ? firstLessonRangeLabel() : '',
     frequency: freqLabel(a.frequency || '-'),
     duration: a.duration ? durationLabel(a.duration.index, a.tier) : '',
     place: placeLabel(a),

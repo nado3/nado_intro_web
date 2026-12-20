@@ -1386,3 +1386,23 @@ body.subpage #teacher-finder {padding-top:16px;margin-top:0;}
     padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
   }
 }
+
+.teacher-region-details .profile-area-heading { margin: 0 0 10px; font-size: 1rem; }
+.profile-area-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-area-options button {
+  min-height: 42px;
+  padding: 9px 15px;
+  border: 1px solid #cfdeef;
+  border-radius: 22px;
+  background: white;
+  color: #345675;
+  font: inherit;
+  font-size: .93rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.profile-area-options button:hover { border-color: #2e6dc2; }
+.profile-area-options button[aria-pressed="true"] { background: #2366b7; border-color: #2366b7; color: white; }
+.profile-area-options button:focus-visible { outline: 3px solid #8bbcff; outline-offset: 2px; }
+.profile-area-hint, .profile-area-discount { margin: 12px 0 0; font-size: .9rem; line-height: 1.55; color: #52647a; }
+.profile-area-discount { color: #1e62ac; font-weight: 600; }

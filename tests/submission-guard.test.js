@@ -217,3 +217,21 @@ test('manual Premium inquiries show NADO review instead of automatic matching', 
   assert.equal(teacherRow?.value, 'NADO 확인 예정');
   assert.equal(JSON.stringify(record.rows).includes('나도 추천 매칭'), false);
 });
+
+test('directory receipts keep the exact date and range before and after rendering', async () => {
+  const harness = createHarness();
+  const body = applicationBody('테스트', 'teacher-a');
+  body.set('submission[28]', '[매칭 정보]\nselection_source=teacher-directory\npreferred_time=15:30');
+  body.set('submission[32]', '일요일 13:00–19:00');
+  body.set('submission[41]', '2시간');
+  await harness.window.fetch('https://nado-intro-web.vercel.app/api/submit', { method: 'POST', body });
+  const stored = () => JSON.parse(harness.storage.get('nado:successful-application:v3:regular')).rows;
+  assert.ok(stored().some(row => row.value === '2026-09-20 15:30–17:30'));
+  const firstLesson = '2026-09-20 (일) 15:30–17:30';
+  harness.window.NADO_SUBMISSION_GUARD.recordAndRender({
+    answers: { schedule: ['일요일 13:00–19:00'], firstLessonOptions: [{ date: '2026-09-20', time: '15:30' }] },
+    details: { firstLesson, place: '서울 · 용산' }
+  });
+  assert.ok(stored().some(row => row.value === firstLesson));
+  assert.doesNotMatch(JSON.stringify(stored()), /13:00|19:00/);
+});

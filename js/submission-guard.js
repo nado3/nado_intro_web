@@ -149,13 +149,22 @@
       params.get('submission[41]')
     ].filter(Boolean);
 
+    // The weekly schedule is the teacher's full availability, not the booked time.
+    const notes = params.get('submission[28]') || '';
+    const time = notes.split('[매칭 정보]').pop().match(/^preferred_time=([01]\d|2[0-3]):(00|30)\s*$/m);
+    const date = params.get('submission[34]');
+    let firstLesson = '';
+    if (time && date && params.get('submission[64]')) {
+      const endHour = Number(time[1]) + (params.get('submission[41]') === '2시간' ? 2 : 1);
+      firstLesson = date + ' ' + time[1] + ':' + time[2] + '–' + String(endHour).padStart(2, '0') + ':' + time[2];
+    }
     const premiumInquiry = params.get('submission[62]') === 'premium_inquiry';
     return compactRows([
       { label: '신청자', value: [name, maskPhone(phone)].filter(Boolean).join(' · ') },
       { label: '플랜', value: planParts.join(' · ') },
-      { label: '희망 시간', value: params.get('submission[32]') },
+      firstLesson ? { label: '첫 수업 희망 시간', value: firstLesson } : { label: '희망 시간', value: params.get('submission[32]') },
       { label: '수업 장소', value: params.get('submission[33]') },
-      { label: '시작 희망일', value: params.get('submission[34]') },
+      { label: '시작 희망일', value: firstLesson ? '' : date },
       { label: premiumInquiry ? '상담 희망 선생님' : '선택 선생님', value: params.get('submission[63]') }
     ]);
   }
@@ -347,9 +356,11 @@
       { label: '신청자', value: [contact.name, maskPhone(contact.phone)].filter(Boolean).join(' · ') },
       { label: mode === 'trial' ? '체험 방식' : '플랜', value: mode === 'trial' ? (answers.trialType || planParts.join(' · ')) : planParts.join(' · ') },
       ...(mode === 'trial' && answers.trialType ? [{ label: '플랜', value: planParts.join(' · ') }] : []),
-      { label: '첫 수업 희망 후보', value: answers.firstLessonOptions?.length ? answers.firstLessonOptions.map(option => option.date + ' ' + option.time).join(', ') : (answers.schedule || []).join(', ') },
+      details.firstLesson
+        ? { label: '첫 수업 희망 시간', value: details.firstLesson }
+        : { label: '첫 수업 희망 후보', value: answers.firstLessonOptions?.length ? answers.firstLessonOptions.map(option => option.date + ' ' + option.time).join(', ') : (answers.schedule || []).join(', ') },
       { label: '수업 장소', value: details.place },
-      ...(!answers.firstLessonOptions?.length ? [{ label: '시작 희망일', value: answers.startDate }] : []),
+      ...(!details.firstLesson && !answers.firstLessonOptions?.length ? [{ label: '시작 희망일', value: answers.startDate }] : []),
       { label: matchRowLabel, value: matchLabel }
     ]);
 

@@ -498,7 +498,7 @@
     return type === 'paid' || type === 'free' ? 'paid' : '';
   }
 
-  function isTrialArea(value) {
+  function isDesignatedSongdoArea(value) {
     const key = String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
     return key === 'igc'
       || key.includes('인천글로벌캠퍼스')
@@ -534,7 +534,7 @@
       // only Economy slots at the two explicitly supported Songdo trial locations
       // are presented as trial choices.
       const availability = teacher.availability.reduce((slots, slot) => {
-        const areas = slot.areas.filter(isTrialArea);
+        const areas = slot.areas.filter(isDesignatedSongdoArea);
         if (!areas.length) return slots;
         slots.push(Object.assign({}, slot, { areas }));
         return slots;
@@ -548,15 +548,52 @@
     }, []);
   }
 
+  // Keep the live window intact for server verification. Only the selectable
+  // start times are rounded up to the application's half-hour grid.
+  function firstBookableStart(slot) {
+    const start = timeToMinutes(slot.startTime, false);
+    const end = timeToMinutes(slot.endTime, true);
+    if (start === null || end === null || normalizeDay(slot.dayOfWeek ?? slot.dayLabel) === null) return null;
+    const first = Math.max(9 * 60, Math.ceil(start / 30) * 30);
+    return first + 60 <= end ? first : null;
+  }
+
+  function bookableSlots(teacher) {
+    return (Array.isArray(teacher && teacher.availability) ? teacher.availability : [])
+      .filter(slot => slot && Array.isArray(slot.areas) && slot.areas.length && firstBookableStart(slot) !== null);
+  }
+
+  function bookableAreas(teacher) {
+    return uniqueStrings(bookableSlots(teacher).flatMap(slot => slot.areas))
+      .sort((left, right) => left.localeCompare(right, 'ko'));
+  }
+
   function teachersForArea(teachers, area) {
     if (!area) return teachers;
-    return teachers.filter(teacher => teacher.areas.includes(area)
-      || teacher.availability.some(slot => slot.areas.includes(area)));
+    return teachers.filter(teacher => bookableAreas(teacher).includes(area));
   }
 
   function bookableAvailabilityCount(teacher) {
-    return (Array.isArray(teacher && teacher.availability) ? teacher.availability : [])
-      .filter(slot => slotDurationMinutes(slot) >= 60).length;
+    return bookableSlots(teacher).length;
+  }
+
+  function areaStartOptions(teacher, area) {
+    if (!area) return [];
+    const starts = new Map();
+    for (const original of bookableSlots(teacher)) {
+      if (!original.areas.includes(area)) continue;
+      const slot = { ...original, areas: [area] };
+      const dayOfWeek = normalizeDay(slot.dayOfWeek ?? slot.dayLabel);
+      const end = timeToMinutes(slot.endTime, true);
+      for (let minutes = firstBookableStart(slot); minutes + 60 <= end; minutes += 30) {
+        const key = dayOfWeek * 1440 + minutes;
+        // If windows overlap, keep the one allowing the longest lesson from this start.
+        if (starts.has(key) && starts.get(key).slot.endTime >= slot.endTime) continue;
+        const time = String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+        starts.set(key, { dayOfWeek, time, area, slot });
+      }
+    }
+    return Array.from(starts.values()).sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.time.localeCompare(b.time));
   }
 
   function introductionLength(teacher) {
@@ -658,7 +695,7 @@
     params.set('day', safeQueryValue(slot && (slot.dayLabel || slot.dayOfWeek), 40));
     params.set('start', safeQueryValue(slot && slot.startTime, 20));
     params.set('end', safeQueryValue(slot && slot.endTime, 20));
-    params.set('area', safeQueryValue(slot && slot.areas && slot.areas.join(' · '), 300));
+    params.set('area', safeQueryValue(slot?.areas?.length === 1 ? slot.areas[0] : '', 300));
     params.set('available_minutes', String(slotDurationMinutes(slot)));
     params.set('mode', mode);
     if (mode === 'trial') params.set('trial_type', trialType);
@@ -681,8 +718,8 @@
       && Boolean(slot.dayLabel)
       && timeToMinutes(slot.startTime, false) !== null
       && timeToMinutes(slot.endTime, true) !== null
-      && Array.isArray(slot.areas)
-      && slot.areas.some(area => Boolean(String(area || '').trim()));
+      && Array.isArray(slot.areas) && slot.areas.length === 1
+      && Boolean(String(slot.areas[0] || '').trim());
   }
 
   function videoEmbedInfo(value, allowedDirectOrigins, baseUrl) {
@@ -823,6 +860,8 @@
     teachersForView,
     teachersForArea,
     bookableAvailabilityCount,
+    bookableAreas,
+    areaStartOptions,
     introductionLength,
     sortTeachersByIntroductionLength,
     availabilityGroupsByDay,
@@ -1053,11 +1092,6 @@
     return true;
   }
 
-  function areasMarkup(areas) {
-    if (!areas.length) return '<li class="directory-area-chip">세부 장소 협의</li>';
-    return areas.map(area => `<li class="directory-area-chip">${escapeHtml(area)}</li>`).join('');
-  }
-
   function isLocalPreview() {
     return ['localhost', '127.0.0.1', '::1', '[::1]', 'terminal.local'].includes(window.location.hostname);
   }
@@ -1094,18 +1128,7 @@
     return `${url.pathname.split('/').pop()}${url.search}`;
   }
 
-  function slotActionMarkup(teacher, slot, sourceKind) {
-    const day = slot.dayLabel || '가능 시간';
-    const areas = Array.isArray(slot.areas) ? slot.areas : [];
-    const areaLine = areas.length
-      ? `<small class="directory-availability-time__areas">${escapeHtml(areas.join(' · '))}</small>`
-      : '';
-    const content = `<span class="directory-availability-time__copy">
-        <strong class="directory-availability-time__range">${escapeHtml(slot.timeLabel)}</strong>
-        ${areaLine}
-      </span>`;
-    const accessibleLabel = `${teacher.name} 선생님 ${day} ${slot.timeLabel}${areas.length ? `, ${areas.join(', ')}` : ''}`;
-    const availableMinutes = slotDurationMinutes(slot);
+  function slotApplication(teacher, slot, sourceKind) {
     const isFreeTrial = state.mode === 'trial' && state.trialType === 'free';
     const isPaidTrial = state.mode === 'trial' && state.trialType === 'paid';
     const premiumSelection = normalizePlanFilter(state.planFilter) === 'premium';
@@ -1123,24 +1146,38 @@
           : ''));
     const plansToValidate = selectedPlan ? [selectedPlan] : regularPlanOptions;
 
+    if (!plansToValidate.length || !plansToValidate.every(plan => hasCompleteDirectSelection(teacher, slot, sourceKind, plan))) return null;
+    if (sourceKind === 'snapshot' && !isLocalPreview()) return null;
+    const url = applicationUrl(teacher, slot, sourceKind, selectedPlan, selectedPlan ? [] : regularPlanOptions);
+    return { url, premiumSelection, isFreeTrial, isPaidTrial, selectedPlan };
+  }
+
+  function slotActionMarkup(teacher, slot, sourceKind) {
+    const day = slot.dayLabel || '가능 시간';
+    const areas = Array.isArray(slot.areas) ? slot.areas : [];
+    const areaLine = areas.length
+      ? `<small class="directory-availability-time__areas">${escapeHtml(areas.join(' · '))}</small>`
+      : '';
+    const content = `<span class="directory-availability-time__copy">
+        <strong class="directory-availability-time__range">${escapeHtml(slot.timeLabel)}</strong>
+        ${areaLine}
+      </span>`;
+    const accessibleLabel = `${teacher.name} 선생님 ${day} ${slot.timeLabel}${areas.length ? `, ${areas.join(', ')}` : ''}`;
+    const availableMinutes = slotDurationMinutes(slot);
     if (availableMinutes < 60) {
       return `<span class="directory-availability-time directory-availability-time--disabled" aria-disabled="true" title="수업 신청에는 연속 60분 이상의 가능 시간이 필요해요." aria-label="${escapeHtml(accessibleLabel)} 신청 불가, 연속 60분 미만">
         ${content}<span class="directory-availability-time__cta" aria-hidden="true">신청 불가</span>
       </span>`;
     }
 
-    if (!plansToValidate.length || !plansToValidate.every(plan => hasCompleteDirectSelection(teacher, slot, sourceKind, plan))) {
-      return `<span class="directory-availability-time directory-availability-time--disabled" aria-disabled="true" title="신청에 필요한 시간 또는 장소 정보를 확인 중입니다." aria-label="${escapeHtml(accessibleLabel)} 신청 정보 확인 중">
+    const application = slotApplication(teacher, slot, sourceKind);
+    if (!application) {
+      return `<span class="directory-availability-time directory-availability-time--disabled" aria-disabled="true" title="최신 수업 정보를 확인 중입니다." aria-label="${escapeHtml(accessibleLabel)} 신청 정보 확인 중">
         ${content}<span class="directory-availability-time__cta" aria-hidden="true">확인 중</span>
       </span>`;
     }
 
-    if (sourceKind === 'snapshot' && !isLocalPreview()) {
-      return `<span class="directory-availability-time directory-availability-time--disabled" aria-disabled="true" title="최신 일정을 확인 중입니다." aria-label="${escapeHtml(accessibleLabel)} 신청 준비 중">
-        ${content}<span class="directory-availability-time__cta" aria-hidden="true">준비 중</span>
-      </span>`;
-    }
-
+    const { url, premiumSelection, isFreeTrial, isPaidTrial, selectedPlan } = application;
     const actionLabel = premiumSelection
       ? (isPaidTrial ? '체험 상담' : 'Premium 상담')
       : (isFreeTrial ? '무료 체험 신청' : (isPaidTrial ? '체험 신청' : '신청하기'));
@@ -1149,7 +1186,6 @@
       : (isFreeTrial
         ? `${accessibleLabel}, 무료 체험 신청`
         : `${accessibleLabel}, ${isPaidTrial ? `${planLabel(selectedPlan)} 체험` : '수업 방식 선택 후 수업'} 신청`);
-    const url = applicationUrl(teacher, slot, sourceKind, selectedPlan, selectedPlan ? [] : regularPlanOptions);
     return `<a class="directory-availability-time${premiumSelection ? ' directory-availability-time--premium' : ''}" href="${escapeHtml(url)}" data-directory-slot aria-label="${escapeHtml(actionAccessibleLabel)}">
       ${content}<span class="directory-availability-time__cta"><span>${escapeHtml(actionLabel)}</span><span aria-hidden="true">›</span></span>
     </a>`;
@@ -1227,14 +1263,22 @@
     if (!container) return;
     container.hidden = region !== 'Seoul';
     if (container.hidden) return;
-    const areas = uniqueStrings(teachers.flatMap(teacher => teacher.areas)).sort((a,b)=>a.localeCompare(b,'ko'));
-    if (state.seoulArea && !areas.includes(state.seoulArea)) state.seoulArea = '';
+    const areas = uniqueStrings(teachers.flatMap(bookableAreas)).sort((a,b)=>a.localeCompare(b,'ko'));
+    if (state.seoulArea && !areas.includes(state.seoulArea)) {
+      // A plan change must not silently broaden an existing location choice.
+      if (state.rawTeachers.some(teacher => bookableAreas(teacher).includes(state.seoulArea))) areas.unshift(state.seoulArea);
+      else state.seoulArea = '';
+    }
     const choices = [''].concat(areas);
     container.innerHTML = '<h4>서울 세부 장소</h4><div class="seoul-area-options" role="group" aria-label="서울 세부 장소">'+choices.map(area =>
       `<button type="button" data-seoul-area="${escapeHtml(area)}" aria-pressed="${state.seoulArea===area}">${escapeHtml(area || '서울 전체')}</button>`
     ).join('')+'</div>';
     container.querySelectorAll('[data-seoul-area]').forEach(button=>button.addEventListener('click',()=>{
       state.seoulArea = button.dataset.seoulArea;
+      const url = new URL(location.href);
+      if (state.seoulArea) url.searchParams.set('seoul_area', state.seoulArea);
+      else url.searchParams.delete('seoul_area');
+      history.replaceState(history.state, '', url);
       rerenderCurrentView();
       Array.from(container.querySelectorAll('[data-seoul-area]')).find(item=>item.dataset.seoulArea===state.seoulArea)?.focus();
     }));
@@ -1266,7 +1310,7 @@
       trialType: state.trialType,
       planFilter: state.planFilter
     }));
-    renderSeoulAreaFilter(teachers, region);
+    renderSeoulAreaFilter(state.teachers, region);
     if (region === 'Seoul') state.teachers = teachersForArea(state.teachers, state.seoulArea);
     if (state.teacherType) state.teachers = state.teachers.filter(teacher => global.nadoTeacherProfile?.(teacher).teacherType === state.teacherType);
     setDirectoryHeading(region, state.teachers.length);
@@ -1463,7 +1507,9 @@
     const settings = options || {};
     const sameRegion = state.region === region && !settings.force;
     const moveFocusToResults = picker.contains(document.activeElement);
-    if (state.region !== region) state.seoulArea = '';
+    if (state.region !== region) {
+      state.seoulArea = region === 'Seoul' ? (new URL(location.href).searchParams.get('seoul_area') || '') : '';
+    }
     state.region = region;
     const areaFilter = document.getElementById('seoulAreaFilter');
     if (areaFilter) areaFilter.hidden = region !== 'Seoul';
@@ -1519,44 +1565,21 @@
     return `<a class="teacher-dialog-cta" href="${escapeHtml(applicationUrl(teacher, null, state.sourceKind))}">${label}</a>`;
   }
 
-  function timetableEntries(teacher, sourceKind = state.sourceKind) {
+  function timetableEntries(teacher, sourceKind, area) {
+    const applications = new Map();
     const entries = [];
-    (Array.isArray(teacher && teacher.availability) ? teacher.availability : []).forEach(slot => {
-      const source = document.createElement('div');
-      source.innerHTML = slotActionMarkup(teacher, slot, sourceKind);
-      const link = source.querySelector('a');
-      if (!link) return;
-
-      const dayOfWeek = Number.isInteger(slot.dayOfWeek) ? slot.dayOfWeek : normalizeDay(slot.dayLabel);
-      const start = timeToMinutes(slot.startTime, false);
-      const end = timeToMinutes(slot.endTime, true);
-      if (!Number.isInteger(dayOfWeek) || start === null || end === null || end - start < 60) return;
-
-      for (let minutes = start; minutes + 60 <= end; minutes += 30) {
-        const time = String(Math.floor(minutes / 60)).padStart(2,'0') + ':' + String(minutes % 60).padStart(2,'0');
-        const url = new URL(link.getAttribute('href'), location.href);
-        url.searchParams.set('preferred_time', time);
-        entries.push({
-          dayOfWeek,
-          dayLabel: slot.dayLabel,
-          time,
-          area: slot.areas.join(' · '),
-          url: url.search
-        });
-      }
-    });
-
-    const seen = new Set();
-    return entries.filter(entry => {
-      const key = [entry.dayOfWeek, entry.time, entry.url].join('|');
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).sort((left, right) => left.dayOfWeek - right.dayOfWeek || left.time.localeCompare(right.time));
+    for (const { slot, dayOfWeek, time } of areaStartOptions(teacher, area)) {
+      if (!applications.has(slot)) applications.set(slot, slotApplication(teacher, slot, sourceKind));
+      const application = applications.get(slot);
+      if (!application) continue;
+      const url = new URL(application.url, location.href);
+      url.searchParams.set('preferred_time', time);
+      entries.push({ dayOfWeek, time, area, url: url.search });
+    }
+    return entries;
   }
 
-  function timetableMarkup(teacher, sourceKind = state.sourceKind) {
-    const entries = timetableEntries(teacher, sourceKind);
+  function timetableMarkup(entries) {
     if (!entries.length) return '<p>현재 신청 가능한 시간을 확인 중입니다.</p>';
     return '<p class="timetable-hint">첫 수업 날짜를 선택한 뒤 시작 시간을 하나 선택해주세요.</p>'
       + '<p class="timetable-calendar-note">' + escapeHtml(global.NADO_LESSON_TIME_POLICY.message) + '</p>'
@@ -1568,9 +1591,15 @@
       + '<button type="button" class="teacher-dialog-cta timetable-apply" disabled>선택한 시간으로 신청하기</button>';
   }
 
-  function bindTimetable(teacher, sourceKind = state.sourceKind) {
+  function bindTimetable(teacher, sourceKind = state.sourceKind, area) {
     if (timetableCleanup) timetableCleanup();
-    const entries = timetableEntries(teacher, sourceKind);
+    const entries = timetableEntries(teacher, sourceKind, area);
+    const schedule = dialogContent.querySelector('[data-profile-schedule]');
+    if (schedule) {
+      schedule.innerHTML = area
+        ? `<h3 class="teacher-region-times">${escapeHtml(area)} 가능 시간</h3>${timetableMarkup(entries)}`
+        : '<p class="profile-area-hint">장소를 선택하면 시간표가 열려요.</p>';
+    }
     const policy = global.NADO_LESSON_TIME_POLICY;
     const calendar = dialogContent.querySelector('[data-timetable-calendar]');
     const times = dialogContent.querySelector('[data-timetable-times]');
@@ -1637,7 +1666,7 @@
       }
       // Keep each button tied to its original entry even as the cutoff advances.
       const markup = scheduledEntriesForDate(selectedDate).map(entry =>
-        '<button type="button" class="timetable-time" data-timetable-entry="'+entries.indexOf(entry)+'" aria-pressed="'+(selectedEntry===entry)+'" '+(available.includes(entry)?'':'disabled')+'>'+escapeHtml(entry.time)+'</button>'
+        '<button type="button" class="timetable-time" aria-label="'+escapeHtml([entry.area, entry.time].filter(Boolean).join(' '))+'" data-timetable-entry="'+entries.indexOf(entry)+'" aria-pressed="'+(selectedEntry===entry)+'" '+(available.includes(entry)?'':'disabled')+'>'+escapeHtml(entry.time)+'</button>'
       ).join('');
       const content = markup || '<p class="timetable-no-times">선택 가능한 시간이 없습니다.</p>';
       if (renderedTimes !== content) {
@@ -1645,7 +1674,7 @@
         renderedTimes = content;
       }
       summary.textContent = selectedEntry
-        ? selectedDate + ' · ' + selectedEntry.time
+        ? [selectedDate, selectedEntry.time, selectedEntry.area].filter(Boolean).join(' · ')
         : notice || (available.length ? '시작 시간을 하나 선택해주세요.' : '선택 가능한 시간이 없습니다. 다른 날짜를 선택해주세요.');
       apply.disabled = !selectedEntry;
     };
@@ -1730,18 +1759,39 @@
     const panel = dialogContent.querySelector('#teacherRegionDetails');
     const buttons = [...dialogContent.querySelectorAll('[data-profile-region]')];
     let request = 0;
-    const matches = teacher => teacher.id === originalTeacher.id
-      || teacher.name.trim().toLocaleLowerCase() === originalTeacher.name.trim().toLocaleLowerCase();
+    const selectedAreas = { Seoul: state.seoulArea || '' };
+    const matches = teacher => teacher.id === originalTeacher.id;
     const render = (teacher, region, sourceKind) => {
-      if (!teacher || (!teacher.areas.length && !teacher.availability.length)) {
+      const areas = bookableAreas(teacher);
+      if (!areas.length) {
         panel.innerHTML = `<p class="teacher-region-unavailable">이 선생님은 현재 ${escapeHtml(REGION_LABELS[region])}에서 수업을 진행하지 않아요. 해당 지역에서 수업 가능한 다른 선생님을 찾아보세요.</p><a class="teacher-dialog-cta" href="teachers.html?region=${region}">${escapeHtml(REGION_LABELS[region])} 선생님 찾아보기 →</a>`;
         return;
       }
-      panel.innerHTML = `<ul class="directory-area-chips">${areasMarkup(teacher.areas)}</ul><h3 class="teacher-region-times">가능 시간</h3>${timetableMarkup(teacher, sourceKind)}`;
-      bindTimetable(teacher, sourceKind);
+      const selected = areas.includes(selectedAreas[region]) ? selectedAreas[region] : (areas.length === 1 ? areas[0] : '');
+      const choices = areas.map(area =>
+        `<button type="button" data-profile-area="${escapeHtml(area)}" aria-pressed="${selected === area}">${escapeHtml(area)}</button>`
+      ).join('');
+      const discountAreas = region === 'Songdo' && state.mode === 'regular'
+        ? areas.filter(isDesignatedSongdoArea).map(area => area.includes('트리플') ? '트리플스트리트' : 'IGC')
+        : [];
+      panel.innerHTML = `<h3 class="profile-area-heading">수업 장소</h3>
+        <div class="profile-area-options" role="group" aria-label="수업 장소 선택">${choices}</div>
+        ${discountAreas.length ? `<p class="profile-area-discount">${escapeHtml(discountAreas.join('·'))} 정규 수업 월 1만원 할인</p>` : ''}
+        <div data-profile-schedule></div>`;
+      const areaButtons = panel.querySelectorAll('[data-profile-area]');
+      areaButtons.forEach(button => button.addEventListener('click', () => {
+        const area = button.dataset.profileArea;
+        if (selectedAreas[region] === area) return;
+        selectedAreas[region] = area;
+        areaButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        bindTimetable(teacher, sourceKind, area);
+      }));
+      selectedAreas[region] = selected;
+      bindTimetable(teacher, sourceKind, selected);
     };
     const select = async region => {
       const token = ++request;
+      if (timetableCleanup) timetableCleanup();
       buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.profileRegion === region)));
       // Keep the listing filters unchanged while changing this profile's schedule.
       if (region === originalTeacher.region) {

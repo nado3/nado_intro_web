@@ -41,7 +41,12 @@
 </head>
 <body class="form-page">
 <div class="topbar"><div class="topbar-inner"><button class="icon-btn" id="backBtn" aria-label="이전">←</button><div class="topbar-title">나도 영어 회화 신청</div><a class="icon-btn" href="index.html" aria-label="닫기">✕</a></div><div class="progress-track" style="position:relative;"><div class="progress-fill" id="progressFill"></div></div></div>
-<main id="formMain"><h1 class="sr-only">나도 영어 회화 신청</h1><section class="directory-selection-summary" id="directorySelectionSummary" aria-labelledby="directorySelectionTitle" hidden><div class="directory-selection-heading"><div><span class="directory-selection-kicker">선택 완료</span><h2 id="directorySelectionTitle"></h2></div><a href="teachers.html?finder=region#teacherRegionPicker" data-directory-return>다시 선택</a></div><fieldset class="directory-duration-picker" id="directoryDurationPicker" hidden><legend>회당 수업 시간</legend><div><button type="button" data-directory-duration="0" aria-pressed="true">1시간</button><button type="button" data-directory-duration="1" aria-pressed="false">2시간</button></div><small id="directoryDurationHelp" hidden></small></fieldset></section><div class="history" id="history"></div><div id="qcardWrap"></div><a class="kakao-chat-button" href="https://pf.kakao.com/_pbPJX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 채널에서 문의하기">카카오톡 문의</a></main>
+<main id="formMain"><h1 class="sr-only">나도 영어 회화 신청</h1><section class="directory-selection-summary" id="directorySelectionSummary" aria-labelledby="directorySelectionTitle" hidden><div class="directory-selection-heading"><div><span class="directory-selection-kicker">선택 완료</span><h2 id="directorySelectionTitle"></h2></div><a href="teachers.html?finder=region#teacherRegionPicker" data-directory-return>다시 선택</a></div><dl aria-live="polite">
+      <div><dt>첫 수업</dt><dd id="directorySelectionTime"></dd></div>
+      <div><dt>장소</dt><dd id="directorySelectionArea"></dd></div>
+      <div><dt>플랜</dt><dd id="directorySelectionPlan"></dd></div>
+    </dl>
+    <fieldset class="directory-duration-picker" id="directoryDurationPicker" hidden><legend>회당 수업 시간</legend><div><button type="button" data-directory-duration="0" aria-pressed="true">1시간</button><button type="button" data-directory-duration="1" aria-pressed="false">2시간</button></div><small id="directoryDurationHelp" hidden></small></fieldset></section><div class="history" id="history"></div><div id="qcardWrap"></div><a class="kakao-chat-button" href="https://pf.kakao.com/_pbPJX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 채널에서 문의하기">카카오톡 문의</a></main>
 <div class="bottombar" id="bottombar"><div class="bottombar-inner"><button class="btn-skip" id="skipBtn" style="display:none;">건너뛰기</button><button class="btn-next" id="nextBtn">다음</button></div></div>
 <div class="success-wrap application-success" id="successWrap" role="status" aria-live="polite" tabindex="-1">
   <div class="success-shell">
@@ -76,12 +81,12 @@
 <script src="js/member-config.js?v=28" defer></script>
 <script src="js/matching-guard.js?v=34" defer></script>
 <script src="jotform-cleanup.js?v=2" defer></script>
-<script src="js/submission-guard.js?v=32"></script>
+<script src="js/submission-guard.js?v=20261220-area-1"></script>
 <script src="lesson-time-policy.js?v=3" defer></script>
 <script src="lesson-availability.js?v=20261030-density" defer></script>
 <script src="teacher-profile-config.js?v=20261220-flag-emoji" defer></script>
 <script src="js/teacher-photos.js?v=20261220-photos-1" defer></script>
-<script src="script.js?v=20261220-photos-1" defer></script>
+<script src="script.js?v=20261220-area-1" defer></script>
 <script src="js/manual-teacher-preference.js?v=20261030-recommend" defer></script>
 <script src="js/application-integrity-fix.js?v=3" defer></script>
 <script src="js/tier-next-fix.js?v=1" defer></script>
