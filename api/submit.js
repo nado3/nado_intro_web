@@ -58,9 +58,8 @@ function canonicalPlan(value) {
   return '';
 }
 
-function isElementaryOrYounger(value) {
-  const normalized = comparableText(value).replace(/\s+/g, '');
-  return normalized === '초등학생' || normalized === '초등학생이하';
+function requiresStandardPlan(ageGroup) {
+  return ageGroup === '초등학생' || ageGroup === '초등학생 이하' || ageGroup === '중고등학생';
 }
 
 function studentPolicyError(message) {
@@ -78,19 +77,21 @@ export function validateStudentPolicy(params) {
   const ageGroup = cleanText(ages[0], 40);
   if (!ageGroup || !AGE_GROUPS.has(ageGroup)) return studentPolicyError('나이대를 다시 선택해주세요.');
 
-  const modeValues = params.getAll('submission[43]');
-  if (modeValues.length === 1 && cleanText(modeValues[0], 40) === '무료 체험 신청') {
+  const mode = singleParam(params, 'submission[43]', 40);
+  if (mode === '무료 체험 신청') {
     return studentPolicyError('무료 체험은 종료되었습니다. 1회 유료 체험을 선택해주세요.');
   }
-  if (!isElementaryOrYounger(ageGroup)) return { ok: true };
+  if (!requiresStandardPlan(ageGroup)) return { ok: true };
 
-  const tierValues = params.getAll('submission[30]');
-  if (tierValues.length !== 1 || modeValues.length !== 1) return studentPolicyError();
-  const tierValue = cleanText(tierValues[0], 60);
-  const modeValue = cleanText(modeValues[0], 40);
-  const plan = canonicalPlan(tierValue.replace(/\([^)]*\)\s*$/, ''));
-  if (plan !== 'standard' || (modeValue !== '정규 신청' && modeValue !== '플랜 선택 체험 신청')) {
-    return studentPolicyError('초등학생 이하는 Standard 수업만 신청할 수 있습니다.');
+  // Only strip the paid-trial suffix when it agrees with the submitted mode.
+  // The same policy applies after classification to direct, manual and cached forms.
+  const tier = singleParam(params, 'submission[30]', 60);
+  const trialSuffix = '(플랜 선택 체험)';
+  const regular = mode === '정규 신청' && canonicalPlan(tier) === 'standard';
+  const paidTrial = mode === '플랜 선택 체험 신청' && tier.endsWith(trialSuffix)
+    && canonicalPlan(tier.slice(0, -trialSuffix.length)) === 'standard';
+  if ((!regular && !paidTrial) || singleParam(params, 'submission[62]', 40) === PREMIUM_INQUIRY_TYPE) {
+    return studentPolicyError('초등학생 이하 및 중고등학생은 Standard 정규 수업 또는 Standard 1회 유료 체험만 신청할 수 있습니다.');
   }
   return { ok: true };
 }

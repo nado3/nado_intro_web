@@ -148,7 +148,7 @@ test('direct selection parser cross-checks live source, identity, place, mode, a
   });
 });
 
-test('trial selections are restricted to live Songdo Economy slots at IGC or Triple Street', async () => {
+test('discontinued free-trial links are rejected in both regions even for formerly eligible slots', async () => {
   const api = await apiModulePromise;
   const trial = directParams({
     'submission[28]': metadata({ selected_area: 'IGC 인천글로벌캠퍼스 또는 트리플스트리트 (신청 후 한 곳 확정)' }),
@@ -159,9 +159,18 @@ test('trial selections are restricted to live Songdo Economy slots at IGC or Tri
     'submission[44]': 'IGC 인천글로벌캠퍼스 또는 트리플스트리트 (신청 후 한 곳 확정)'
   });
   const parsed = api.parseDirectSelection(trial);
-  assert.equal(parsed.ok, true);
-  assert.equal(parsed.selection.mode, 'trial');
-  assert.equal(api.validateSelectionAgainstDirectory(parsed.selection, directoryRows()).ok, true);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.status, 409);
+  assert.match(parsed.error, /무료 체험은 종료/);
+
+  const paid = new URLSearchParams(trial);
+  paid.set('submission[30]', '이코노미(플랜 선택 체험)');
+  paid.set('submission[43]', '플랜 선택 체험 신청');
+  const allowed = api.parseDirectSelection(paid);
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.selection.mode, 'trial');
+  assert.equal(allowed.selection.trialType, 'paid');
+  assert.equal(api.validateSelectionAgainstDirectory(allowed.selection, directoryRows()).ok, true);
 
   const seoul = new URLSearchParams(trial);
   seoul.set('submission[28]', metadata({
@@ -171,7 +180,7 @@ test('trial selections are restricted to live Songdo Economy slots at IGC or Tri
   seoul.set('submission[29][]', '강남');
   seoul.set('submission[33]', '강남');
   seoul.set('submission[44]', '강남');
-  assert.equal(api.parseDirectSelection(seoul).ok, false);
+  assert.match(api.parseDirectSelection(seoul).error, /무료 체험은 종료/);
 });
 
 test('paid trial accepts the selected plan in Seoul while free-trial restrictions stay separate', async () => {
@@ -195,37 +204,39 @@ test('paid trial accepts the selected plan in Seoul while free-trial restriction
   })).ok, true);
 });
 
-test('elementary students can use only Standard regular or paid-trial lessons', async () => {
-  const api = await apiModulePromise;
-  const regularStandard = directParams({
-    'submission[5]': '초등학생 이하',
-    'submission[30]': '스탠다드',
-    'submission[43]': '정규 신청'
-  });
-  const paidStandard = directParams({
-    'submission[5]': '초등학생',
-    'submission[30]': '스탠다드(플랜 선택 체험)',
-    'submission[43]': '플랜 선택 체험 신청'
-  });
-  assert.deepEqual(api.validateStudentPolicy(regularStandard), { ok: true });
-  assert.deepEqual(api.validateStudentPolicy(paidStandard), { ok: true });
-  assert.equal(
-    api.canonicalizeSubmission(regularStandard, { kind: 'manual' }).get('submission[5]'),
-    '초등학생',
-    'the existing Jotform age option remains compatible'
-  );
+const studentAges = ['초등학생 이하', '초등학생', '중고등학생'];
 
-  for (const invalid of [
-    directParams({ 'submission[5]': '초등학생 이하', 'submission[30]': '이코노미' }),
-    directParams({ 'submission[5]': '초등학생 이하', 'submission[30]': '프리미엄', 'submission[43]': 'Premium 상담 요청' }),
-    directParams({
-      'submission[5]': '초등학생 이하',
-      'submission[30]': '이코노미(무료 체험)',
-      'submission[43]': '무료 체험 신청'
-    }),
-    directParams({ 'submission[5]': '초등학생 이하', 'submission[30]': '스탠다드', 'submission[43]': 'Premium 상담 요청' })
-  ]) {
-    assert.equal(api.validateStudentPolicy(invalid).ok, false);
+test('all youth age labels require one Standard plan matching the regular or paid-trial mode', async () => {
+  const api = await apiModulePromise;
+  for (const age of studentAges) {
+    const params = (tier, mode) => directParams({
+      'submission[5]': age, 'submission[30]': tier, 'submission[43]': mode
+    });
+    for (const [tier, mode] of [
+      ['스탠다드', '정규 신청'],
+      ['스탠다드(플랜 선택 체험)', '플랜 선택 체험 신청']
+    ]) {
+      const valid = params(tier, mode);
+      assert.deepEqual(api.validateStudentPolicy(valid), { ok: true });
+      const canonical = api.canonicalizeSubmission(valid, { kind: 'manual' });
+      assert.equal(canonical.get('submission[5]'), age === '초등학생 이하' ? '초등학생' : age);
+    }
+    for (const [tier, mode] of [
+      ['이코노미', '정규 신청'],
+      ['프리미엄', 'Premium 상담 요청'],
+      ['이코노미(무료 체험)', '무료 체험 신청'],
+      ['스탠다드', 'Premium 상담 요청'],
+      ['스탠다드(무료 체험)', '플랜 선택 체험 신청'],
+      ['스탠다드(프리미엄)', '정규 신청'],
+      ['스탠다드', '플랜 선택 체험 신청'],
+      ['스탠다드(플랜 선택 체험)', '정규 신청'],
+      [['스탠다드', '이코노미'], '정규 신청'],
+      ['스탠다드', ['정규 신청', 'Premium 상담 요청']],
+      [[], '정규 신청'],
+      ['스탠다드', []]
+    ]) {
+      assert.equal(api.validateStudentPolicy(params(tier, mode)).status, 422, [age, tier, mode].join(' / '));
+    }
   }
 
   const missingAge = directParams();
@@ -236,7 +247,7 @@ test('elementary students can use only Standard regular or paid-trial lessons', 
   assert.equal(api.validateStudentPolicy(directParams({ 'submission[5]': '알 수 없음' })).ok, false);
 });
 
-test('forged elementary free-trial requests are rejected before any upstream call', async () => {
+test('student requests cannot use discontinued free trials or non-Standard tiers', async () => {
   const api = await apiModulePromise;
   const originalFetch = global.fetch;
   let calls = 0;
@@ -257,27 +268,60 @@ test('forged elementary free-trial requests are rejected before any upstream cal
       headers: { origin: 'https://hellonado.com' },
       body: params.toString()
     }, res);
-    assert.equal(res.statusCode, 422);
-    assert.match(res.payload.error, /무료 체험/);
+    // The directory parser rejects the retired mode before age-policy validation.
+    assert.equal(res.statusCode, 409);
+    assert.match(res.payload.error, /무료 체험은 종료/);
     assert.equal(calls, 0);
 
-    const manualChildEconomy = new URLSearchParams({
-      'submission[5]': '초등학생 이하',
-      'submission[30]': '이코노미',
-      'submission[43]': '정규 신청',
-      'submission[62]': 'manual'
-    });
-    const manualRes = responseRecorder();
-    await api.default({ method: 'POST', headers: {}, body: manualChildEconomy.toString() }, manualRes);
-    assert.equal(manualRes.statusCode, 422);
-    assert.match(manualRes.payload.error, /Standard/);
-    assert.equal(calls, 0, 'an invalid manual application must not reach Jotform');
+    for (const age of studentAges) {
+      for (const trial of [false, true]) {
+        for (const premium of [false, true]) {
+          const matching = premium ? 'premium_inquiry' : 'directory_selected';
+          const tier = (premium ? '프리미엄' : '이코노미') + (trial ? '(플랜 선택 체험)' : '');
+          const mode = premium
+            ? (trial ? 'Premium 체험 상담 요청' : 'Premium 상담 요청')
+            : (trial ? '플랜 선택 체험 신청' : '정규 신청');
+          const fields = { 'submission[5]': age, 'submission[30]': tier, 'submission[43]': mode };
+          const selected = directParams({
+            ...fields, 'submission[62]': matching, 'submission[28]': metadata({ matching_type: matching }),
+            'submission[29][]': trial ? 'IGC 인천글로벌캠퍼스' : '송도 할인 장소'
+          });
+          const manual = new URLSearchParams({ ...fields, 'submission[62]': 'manual' });
+          if (premium) {
+            manual.set('submission[62]', matching);
+            manual.set('submission[28]', metadata({
+              matching_type: matching, teacher_id: '', teacher_name: '', selection_source: '',
+              selection_source_kind: '', selected_region: '', selected_area: ''
+            }));
+          }
+          for (const body of [selected, manual]) {
+            const result = responseRecorder();
+            await api.default({
+              method: 'POST', headers: { origin: 'https://hellonado.com' }, body: body.toString()
+            }, result);
+            assert.equal(result.statusCode, 422, [age, matching, mode].join(' / '));
+            assert.equal(result.payload.error_type, 'student_policy_invalid');
+            assert.match(result.payload.error, /Standard/);
+          }
+        }
+      }
+      const legacy = directParams({
+        'submission[5]': age, 'submission[62]': 'student_selected',
+        'submission[28]': metadata({ matching_type: 'student_selected', selection_source: '',
+          selection_source_kind: '', selected_region: '', selected_area: '' })
+      });
+      const result = responseRecorder();
+      await api.default({ method: 'POST', headers: { origin: 'https://hellonado.com' }, body: legacy.toString() }, result);
+      assert.equal(result.statusCode, 422);
+      assert.equal(result.payload.error_type, 'student_policy_invalid');
+    }
+    assert.equal(calls, 0, 'invalid requests must not reach the directory or Jotform');
   } finally {
     global.fetch = originalFetch;
   }
 });
 
-test('an elementary Standard paid trial is validated and forwarded with the compatible age value', async () => {
+test('Standard youth submissions preserve age, plan and mode on the way to Jotform', async () => {
   const api = await apiModulePromise;
   const originalFetch = global.fetch;
   const saved = {
@@ -304,25 +348,35 @@ test('an elementary Standard paid trial is validated and forwarded with the comp
     return { ok: true, json: async () => ({ responseCode: 200 }) };
   };
   try {
-    const params = directParams({
-      'submission[5]': '초등학생 이하',
-      'submission[28]': metadata({ selected_region: 'Seoul', selected_area: '강남' }),
-      'submission[29][]': '서울 원하는 장소',
-      'submission[30]': '스탠다드(플랜 선택 체험)',
-      'submission[33]': '서울 희망 장소 · 강남 (최종 장소 추후 조율)',
-      'submission[43]': '플랜 선택 체험 신청',
-      'submission[44]': '강남'
-    });
-    const res = responseRecorder();
-    await api.default({
-      method: 'POST',
-      headers: { origin: 'https://hellonado.com' },
-      body: params.toString()
-    }, res);
-    assert.equal(res.statusCode, 200);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1].init.body.get('submission[5]'), '초등학생');
-    assert.equal(calls[1].init.body.get('submission[30]'), '스탠다드(플랜 선택 체험)');
+    for (const age of studentAges) {
+      for (const trial of [false, true]) {
+        const tier = trial ? '스탠다드(플랜 선택 체험)' : '스탠다드';
+        const mode = trial ? '플랜 선택 체험 신청' : '정규 신청';
+        const fields = { 'submission[5]': age, 'submission[30]': tier, 'submission[43]': mode };
+        const selected = directParams({
+          ...fields,
+          'submission[28]': metadata({ selected_region: 'Seoul', selected_area: '강남' }),
+          'submission[29][]': '서울 원하는 장소',
+          'submission[33]': '서울 희망 장소 · 강남 (최종 장소 추후 조율)',
+          'submission[44]': '강남'
+        });
+        const manual = new URLSearchParams({ ...fields, 'submission[62]': 'manual' });
+        for (const params of [selected, manual]) {
+          calls.length = 0;
+          const res = responseRecorder();
+          await api.default({
+            method: 'POST', headers: { origin: 'https://hellonado.com' }, body: params.toString()
+          }, res);
+          assert.equal(res.statusCode, 200);
+          assert.equal(calls.length, params === selected ? 2 : 1);
+          const forwarded = calls.at(-1);
+          assert.match(forwarded.url, /api\.jotform\.com/);
+          assert.equal(forwarded.init.body.get('submission[5]'), age === '초등학생 이하' ? '초등학생' : age);
+          assert.equal(forwarded.init.body.get('submission[30]'), tier);
+          assert.equal(forwarded.init.body.get('submission[43]'), mode);
+        }
+      }
+    }
   } finally {
     global.fetch = originalFetch;
     restoreEnvironment(saved);

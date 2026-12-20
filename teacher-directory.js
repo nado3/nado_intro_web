@@ -479,6 +479,14 @@
     return ['economy', 'standard', 'premium'].includes(plan) ? plan : '';
   }
 
+  function requiresStandardPlan(ageGroup) {
+    return ageGroup === '초등학생' || ageGroup === '초등학생 이하' || ageGroup === '중고등학생';
+  }
+
+  function allowedPlanFilter(value, ageGroup) {
+    return requiresStandardPlan(ageGroup) ? 'standard' : normalizePlanFilter(value);
+  }
+
   function normalizeDirectoryMode(value) {
     return String(value || '').trim().toLocaleLowerCase() === 'trial' ? 'trial' : 'regular';
   }
@@ -501,7 +509,7 @@
     const settings = options || {};
     const mode = normalizeDirectoryMode(settings.mode);
     const trialType = mode === 'trial' ? (normalizeTrialType(settings.trialType) || 'paid') : '';
-    const requestedPlan = normalizePlanFilter(settings.planFilter || settings.plan);
+    const requestedPlan = allowedPlanFilter(settings.planFilter || settings.plan, settings.ageGroup);
     const effectivePlan = mode === 'trial' && trialType === 'free' ? 'economy' : requestedPlan;
 
     return (Array.isArray(teachers) ? teachers : []).reduce((result, teacher) => {
@@ -661,9 +669,7 @@
     const mode = normalizeDirectoryMode(settings.mode);
     const trialType = mode === 'trial' ? (normalizeTrialType(settings.trialType) || 'paid') : '';
     const sourceKind = settings.sourceKind === 'live' ? 'live' : 'snapshot';
-    const selectedPlan = mode === 'trial' && trialType === 'free'
-      ? 'economy'
-      : normalizePlanFilter(settings.plan);
+    const selectedPlan = allowedPlanFilter(settings.plan, settings.ageGroup);
     const teacherPlans = teacherPlanGroups(teacher);
     const planOptions = uniqueStrings(Array.isArray(settings.planOptions) ? settings.planOptions : [])
       .map(normalizePlanFilter)
@@ -672,8 +678,9 @@
     params.set('source', 'teacher-directory');
     params.set('teacher_id', safeQueryValue(teacher && teacher.id, 100));
     params.set('teacher_name', safeQueryValue(teacher && teacher.name, 100));
+    if (settings.ageGroup) params.set('age_group', settings.ageGroup);
     if (selectedPlan) params.set('plan', selectedPlan);
-    if (!selectedPlan && (mode === 'regular' || (mode === 'trial' && trialType === 'paid')) && planOptions.length) {
+    if (planOptions.length) {
       params.set('plan_options', planOptions.join(','));
     }
     params.set('region', normalizeRegion(teacher && teacher.region));
@@ -867,6 +874,7 @@
   if (typeof document === 'undefined') return;
 
   const state = {
+    ageGroup: new URLSearchParams(location.search).get('age_group') || '',
     seoulArea: '',
     teacherType: ['korean', 'native'].includes(new URLSearchParams(location.search).get('teacher_type')) ? new URLSearchParams(location.search).get('teacher_type') : '',
     region: '',
@@ -997,6 +1005,7 @@
   function badgesMarkup(teacher) {
     const badges = ['<span class="directory-teacher-badges__label">수업 플랜</span>'];
     teacherPlanGroups(teacher).forEach(planKey => {
+      if (requiresStandardPlan(state.ageGroup) && planKey !== 'standard') return;
       const plan = planLabel(planKey);
       if (plan) badges.push(`<span class="directory-teacher-badge directory-teacher-badge--${escapeHtml(planKey)}">${plan}</span>`);
     });
@@ -1083,13 +1092,13 @@
     const lessonKind = currentParams.get('lesson_kind');
     if (lessonKind === 'regular' || lessonKind === 'trial') url.searchParams.set('lesson_kind', lessonKind);
     if (currentParams.get('application_flow') === '1') url.searchParams.set('application_flow', '1');
-    const ageGroup = currentParams.get('age_group');
-    if (ageGroup) url.searchParams.set('age_group', ageGroup);
+    if (state.ageGroup) url.searchParams.set('age_group', state.ageGroup);
     if (currentParams.get('frequency') === '2') url.searchParams.set('frequency', '2');
     if (slot) {
       const directParams = directApplicationParams(teacher, slot, {
         mode: state.mode,
         trialType: state.trialType,
+        ageGroup: state.ageGroup,
         sourceKind,
         plan: selectedPlan,
         planOptions
@@ -1114,18 +1123,14 @@
     const currentParams = new URL(window.location.href).searchParams;
     const cameFromApplicationFlow = currentParams.get('application_flow') === '1';
     const requestedPlan = normalizePlanFilter(state.planFilter);
-    const selectedPlan = isFreeTrial
-      ? 'economy'
-      : (premiumSelection
-        ? 'premium'
-        : (cameFromApplicationFlow && (requestedPlan === 'economy' || requestedPlan === 'standard')
-          ? requestedPlan
-          : ''));
+    const selectedPlan = requiresStandardPlan(state.ageGroup) || premiumSelection || cameFromApplicationFlow
+      ? requestedPlan : '';
     const plansToValidate = selectedPlan ? [selectedPlan] : regularPlanOptions;
 
     if (!plansToValidate.length || !plansToValidate.every(plan => hasCompleteDirectSelection(teacher, slot, sourceKind, plan))) return null;
     if (sourceKind === 'snapshot' && !isLocalPreview()) return null;
-    const url = applicationUrl(teacher, slot, sourceKind, selectedPlan, selectedPlan ? [] : regularPlanOptions);
+    // Keep teacher capabilities even when the learner changes age on the next page.
+    const url = applicationUrl(teacher, slot, sourceKind, selectedPlan, regularPlanOptions);
     return { url, premiumSelection, isFreeTrial, isPaidTrial, selectedPlan };
   }
 
@@ -1340,8 +1345,8 @@
       <div class="teacher-directory-message__inner">
         <span class="teacher-directory-message__icon" aria-hidden="true">N</span>
         <h3>${isTrial ? `현재 선택 가능한 ${isFreeTrial ? '무료' : '유료'} 체험 시간이 없어요` : '선택한 조건의 선생님이 없어요'}</h3>
-        <p>${isTrial ? '다른 시간이 열리면 이 목록에 반영됩니다. 카카오톡으로 가능한 일정을 먼저 문의하실 수도 있어요.' : '수업 방식 필터를 해제하거나 다른 지역을 선택해보세요.'}</p>
-        ${!isTrial && filter
+        <p>${requiresStandardPlan(state.ageGroup) ? '고등학생 이하는 스탠다드만 신청할 수 있어요. 다른 지역을 선택하거나 가능한 일정을 문의해주세요.' : isTrial ? '다른 시간이 열리면 이 목록에 반영됩니다. 카카오톡으로 가능한 일정을 먼저 문의하실 수도 있어요.' : '수업 방식 필터를 해제하거나 다른 지역을 선택해보세요.'}</p>
+        ${!isTrial && filter && !requiresStandardPlan(state.ageGroup)
           ? '<button type="button" class="teacher-directory-action" data-directory-clear-filter>모든 수업 방식 보기</button>'
           : '<a class="teacher-directory-action" href="https://pf.kakao.com/_pbPJX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 문의하기</a>'}
       </div>
@@ -1731,9 +1736,18 @@
     const selectedAreas = { Seoul: state.seoulArea || '' };
     const matches = teacher => teacher.id === originalTeacher.id;
     const render = (teacher, region, sourceKind) => {
-      const areas = bookableAreas(teacher);
+      const standardOnly = state.ageGroup && requiresStandardPlan(state.ageGroup);
+      const areas = standardOnly && !teacherPlanGroups(teacher).includes('standard') ? [] : bookableAreas(teacher);
       if (!areas.length) {
-        panel.innerHTML = `<p class="teacher-region-unavailable">이 선생님은 현재 ${escapeHtml(REGION_LABELS[region])}에서 수업을 진행하지 않아요. 해당 지역에서 수업 가능한 다른 선생님을 찾아보세요.</p><a class="teacher-dialog-cta" href="teachers.html?region=${region}">${escapeHtml(REGION_LABELS[region])} 선생님 찾아보기 →</a>`;
+        let href = 'teachers.html?region=' + region;
+        if (state.ageGroup || state.mode === 'trial') {
+          const params = new URLSearchParams({ region });
+          if (state.ageGroup) params.set('age_group', state.ageGroup);
+          if (state.planFilter) params.set('plan', state.planFilter);
+          if (state.mode === 'trial') params.set('mode', 'trial');
+          href = 'teachers.html?' + params;
+        }
+        panel.innerHTML = `<p class="teacher-region-unavailable">이 선생님은 현재 ${escapeHtml(REGION_LABELS[region])}에서 ${standardOnly ? '스탠다드 ' : ''}수업을 진행하지 않아요. 해당 지역에서 수업 가능한 다른 선생님을 찾아보세요.</p><a class="teacher-dialog-cta" href="${escapeHtml(href)}">${escapeHtml(REGION_LABELS[region])} 선생님 찾아보기 →</a>`;
         return;
       }
       const selected = areas.includes(selectedAreas[region]) ? selectedAreas[region] : (areas.length === 1 ? areas[0] : '');
@@ -1907,6 +1921,7 @@
 
   function getPublicState() {
     return Object.freeze({
+      standardOnly: requiresStandardPlan(state.ageGroup),
       teacherType: state.teacherType,
       mode: state.mode,
       trialType: state.trialType,
@@ -1936,7 +1951,7 @@
       || Object.prototype.hasOwnProperty.call(settings, 'plan');
     state.mode = nextMode;
     state.trialType = nextMode === 'trial' ? (normalizeTrialType(settings.trialType) || 'paid') : '';
-    if (hasPlan) state.planFilter = normalizePlanFilter(settings.planFilter || settings.plan);
+    if (hasPlan) state.planFilter = allowedPlanFilter(settings.planFilter || settings.plan, state.ageGroup);
     if (!state.initialized) return getPublicState();
 
     if (nextMode === 'trial' && state.trialType === 'free') {
@@ -1969,7 +1984,7 @@
   }
 
   function setPlanFilter(value) {
-    state.planFilter = normalizePlanFilter(value);
+    state.planFilter = allowedPlanFilter(value, state.ageGroup);
     rerenderCurrentView();
     emitDirectoryEvent('nado:teacher-directory-filter-changed');
     return getPublicState();
@@ -2019,7 +2034,7 @@
   const initialUrlParams = new URL(location.href).searchParams;
   state.mode = normalizeDirectoryMode(initialUrlParams.get('mode') || initialOptions.mode);
   state.trialType = state.mode === 'trial' ? (normalizeTrialType(initialUrlParams.get('trial_type') || initialOptions.trialType) || 'paid') : '';
-  state.planFilter = normalizePlanFilter(initialUrlParams.get('plan') || initialOptions.planFilter || initialOptions.plan);
+  state.planFilter = allowedPlanFilter(initialUrlParams.get('plan') || initialOptions.planFilter || initialOptions.plan, state.ageGroup);
 
   const publicApi = Object.freeze({
     setMode: setDirectoryMode,

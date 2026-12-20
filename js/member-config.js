@@ -76,7 +76,7 @@ window.NADO_MEMBER_CONFIG = {
           badge.textContent = label;
           card.querySelector('.tier-opt-top').appendChild(badge);
         });
-        setHtml(paidDesc, '<span class="trial-facts"><span><strong>지역</strong><span>서울 또는 송도 어디서나</span></span><span><strong>플랜</strong><span>Economy · Standard · Premium</span></span><span class="trial-facts-note">초등학생 이하는 Standard만 가능</span></span>');
+        setHtml(paidDesc, '<span class="trial-facts"><span><strong>지역</strong><span>서울 또는 송도 어디서나</span></span><span><strong>플랜</strong><span>Economy · Standard · Premium</span></span><span class="trial-facts-note">고등학생 이하는 Standard만 가능</span></span>');
       }
 
       if (qtitle === '1회 수업 결제 안내') {

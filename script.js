@@ -85,9 +85,8 @@ function placeLabel(a){
   return (a.place || []).join(', ') || '-';
 }
 
-function isElementaryOrYounger(value){
-  const normalized = String(value || '').normalize('NFKC').replace(/\s+/g, '');
-  return normalized === '초등학생' || normalized === '초등학생이하';
+function requiresStandardPlan(ageGroup) {
+  return ageGroup === '초등학생 이하' || ageGroup === '중고등학생';
 }
 
 const steps = [
@@ -98,7 +97,7 @@ const steps = [
   },
   {
     key: 'ageGroup', type: 'single', required: true,
-    title: '나이대가 어떻게 되시나요?',
+    title: '수업을 받을 학습자의 나이대를 선택해주세요',
     options: ['초등학생 이하','중고등학생','20대','30대','40대','50대 이상']
   },
   {
@@ -109,12 +108,12 @@ const steps = [
       {
         name: '이코노미',
         desc: '부담 없이 시작하는 일상 영어',
-        more: '· 일상회화와 기본 문장 교정<br>· 나도 제공 커리큘럼 내에서 진행<br>· 중·고등학생 및 성인 대상<br>· 수업 타입: 일상회화 · 여행영어 · 시험/면접 · 발음교정'
+        more: '· 일상회화와 기본 문장 교정<br>· 나도 제공 커리큘럼 내에서 진행<br>· 성인 대상<br>· 수업 타입: 일상회화 · 여행영어 · 시험/면접 · 발음교정'
       },
       {
         name: '스탠다드', badge: 'Most Popular',
         desc: '내 목표와 수준에 맞춘 맞춤 수업',
-        more: '· 나도 커리큘럼에 선생님의 맞춤 자료 추가<br>· 초등학생부터 성인까지 누구나 신청 가능<br>· 영어 수준·목표·관심사에 맞춘 커리큘럼<br>· 선생님이 자료와 수업 흐름을 개별적으로 추가 준비<br>· 수업 타입: 여행·시험·면접 등 비즈니스 외 모든 수업'
+        more: '· 나도 커리큘럼에 선생님의 맞춤 자료 추가<br>· 초등학생 이하와 중·고등학생, 성인 모두 신청 가능<br>· 영어 수준·목표·관심사에 맞춘 커리큘럼<br>· 선생님이 자료와 수업 흐름을 개별적으로 추가 준비<br>· 수업 타입: 여행·시험·면접 등 비즈니스 외 모든 수업'
       },
       {
         name: '프리미엄',
@@ -429,9 +428,14 @@ function slotForOption(option) {
 
 function directoryReturnHref() {
   const href = directoryReturnHrefFor(DIRECTORY_SELECTION, TRIAL_MODE, answers.trialType);
-  if (DIRECTORY_SELECTION?.region !== 'Seoul' || DIRECTORY_SELECTION.area.includes('·')) return href;
   const url = new URL(href, window.location.href);
-  url.searchParams.set('seoul_area', DIRECTORY_SELECTION.area);
+  if (DIRECTORY_SELECTION?.region === 'Seoul' && !DIRECTORY_SELECTION.area.includes('·')) {
+    url.searchParams.set('seoul_area', DIRECTORY_SELECTION.area);
+  }
+  if (answers.ageGroup) url.searchParams.set('age_group', answers.ageGroup);
+  if (requiresStandardPlan(answers.ageGroup)) url.searchParams.set('plan', 'standard');
+  if (!TRIAL_MODE && answers.frequency === '주 2회') url.searchParams.set('frequency', '2');
+  if (FLOW_PARAMS.get('test') === '1') url.searchParams.set('test', '1');
   return 'teachers.html' + url.search + url.hash;
 }
 
@@ -444,8 +448,9 @@ const answers = {
   areaCode: ''
 };
 const FLOW_PARAMS = new URLSearchParams(window.location.search);
-const FLOW_AGE_GROUPS = ['초등학생 이하','중고등학생','20대','30대','40대','50대 이상'];
-const initialAgeGroup = cleanDirectoryText(FLOW_PARAMS.get('age_group'), 30);
+const FLOW_AGE_GROUPS = steps.find(step => step.key === 'ageGroup').options;
+const suppliedAge = cleanDirectoryText(FLOW_PARAMS.get('age_group'), 30);
+const initialAgeGroup = suppliedAge === '초등학생' ? '초등학생 이하' : suppliedAge;
 const initialRequestedPlan = directoryMapValue(DIRECTORY_PLAN_LABELS, cleanDirectoryText(FLOW_PARAMS.get('plan'), 30).toLowerCase());
 if (FLOW_AGE_GROUPS.includes(initialAgeGroup)) answers.ageGroup = initialAgeGroup;
 if (initialRequestedPlan) answers.tier = initialRequestedPlan;
@@ -512,33 +517,32 @@ if (DIRECTORY_SELECTION) {
   });
 }
 
-function elementaryPolicyViolation(){
-  if (!isElementaryOrYounger(answers.ageGroup)) return '';
-  if (DIRECTORY_SELECTION && DIRECTORY_SELECTION.plan && DIRECTORY_SELECTION.plan !== '스탠다드') {
-    return TRIAL_MODE ? 'trial-plan' : 'regular-plan';
-  }
-  if (answers.tier && answers.tier !== '스탠다드') {
-    return TRIAL_MODE ? 'trial-plan' : 'regular-plan';
-  }
-  return '';
+function canChoosePlan(tier) {
+  if (!directoryMapValue(PLAN_GROUP, tier)) return false;
+  const standardOnly = requiresStandardPlan(answers.ageGroup);
+  if (standardOnly && tier !== '스탠다드') return false;
+  if (!DIRECTORY_SELECTION) return true;
+  if (DIRECTORY_SELECTION.planOptions.length) return DIRECTORY_SELECTION.planOptions.includes(tier);
+  // A legacy fixed-plan link does not confirm any other teacher capabilities.
+  return !standardOnly || DIRECTORY_SELECTION.plan === tier;
 }
 
-function elementaryAlternativeHref(){
-  return TRIAL_MODE
-    ? 'teachers.html?finder=trial&trial_type=paid&plan=standard#teacher-finder'
-    : 'teachers.html?finder=region&plan=standard#teacherRegionPicker';
+function studentPlanViolation() {
+  return requiresStandardPlan(answers.ageGroup) && !canChoosePlan('스탠다드');
 }
 
 function applyStudentAgePolicy(){
-  if (!isElementaryOrYounger(answers.ageGroup)) return;
+  if (!requiresStandardPlan(answers.ageGroup)) return;
   answers.payment = false;
   if (Array.isArray(answers.goals)) {
     answers.goals = answers.goals.filter(goal => goal !== '비즈니스');
   }
-  const fixedDirectoryPlan = Boolean(DIRECTORY_SELECTION && DIRECTORY_SELECTION.plan);
-  if (!fixedDirectoryPlan && answers.tier && answers.tier !== '스탠다드') {
+  if (answers.tier && answers.tier !== '스탠다드') {
     answers.tier = '';
-    if (!DIRECTORY_SELECTION) {
+    if (DIRECTORY_SELECTION) {
+      answers.matching_type = 'directory_selected';
+    } else {
+      delete answers.matching_type;
       answers.place = [];
       answers.placeType = '';
       answers.preferredPlace = '';
@@ -546,6 +550,21 @@ function applyStudentAgePolicy(){
       answers.songdoPlace = '';
     }
   }
+}
+
+function ensureApplicationPlan() {
+  if (FLOW_AGE_GROUPS.includes(answers.ageGroup) && canChoosePlan(answers.tier)) return true;
+  applyStudentAgePolicy();
+  answers.payment = false;
+  delete nextBtn.dataset.submitted;
+  matchingViewActive = false;
+  matchingInProgress = false;
+  current = activeSteps.findIndex(step => step.key === 'ageGroup');
+  document.getElementById('formMain').style.display = 'block';
+  document.getElementById('bottombar').style.display = 'block';
+  document.querySelector('.topbar').style.display = 'block';
+  renderStep();
+  return false;
 }
 
 function buildLessonSteps(){
@@ -580,7 +599,8 @@ function teacherSelectionUrl() {
   url.searchParams.set('lesson_kind', TRIAL_MODE ? 'trial' : 'regular');
   url.searchParams.set('mode', TRIAL_MODE ? 'trial' : 'regular');
   if (TRIAL_MODE) url.searchParams.set('trial_type', 'paid');
-  if (answers.tier && PLAN_GROUP[answers.tier]) url.searchParams.set('plan', PLAN_GROUP[answers.tier]);
+  if (requiresStandardPlan(answers.ageGroup)) url.searchParams.set('plan', 'standard');
+  else if (answers.tier && PLAN_GROUP[answers.tier]) url.searchParams.set('plan', PLAN_GROUP[answers.tier]);
   if (answers.ageGroup) url.searchParams.set('age_group', answers.ageGroup);
   if (!TRIAL_MODE && answers.frequency === '주 2회') url.searchParams.set('frequency', '2');
   if (new URL(location.href).searchParams.get('test') === '1') url.searchParams.set('test', '1');
@@ -592,7 +612,7 @@ function recommendedApplicationUrl() {
   url.search = '';
   url.searchParams.set('lesson_kind', TRIAL_MODE ? 'trial' : 'regular');
   if (TRIAL_MODE) url.searchParams.set('trial_type', 'paid');
-  if (answers.tier && PLAN_GROUP[answers.tier]) url.searchParams.set('plan', PLAN_GROUP[answers.tier]);
+  if (canChoosePlan(answers.tier)) url.searchParams.set('plan', PLAN_GROUP[answers.tier]);
   if (answers.ageGroup) url.searchParams.set('age_group', answers.ageGroup);
   if (!TRIAL_MODE && answers.frequency === '주 2회') url.searchParams.set('frequency', '2');
   url.searchParams.set('matching_method', 'recommended');
@@ -601,12 +621,12 @@ function recommendedApplicationUrl() {
   return url.href;
 }
 answers.lessonKind = TRIAL_MODE ? '체험 수업' : '정규 수업';
+applyStudentAgePolicy();
 let activeSteps = buildActiveSteps();
-if (DIRECTORY_SELECTION && FLOW_PARAMS.get('application_flow') === '1' && answers.ageGroup && answers.tier) {
-  const tierIndex = activeSteps.findIndex(step => step.key === 'tier');
-  if (tierIndex >= 0) current = tierIndex + 1;
-}
-if (!DIRECTORY_SELECTION && FLOW_PARAMS.get('resume') === 'details' && answers.tier) {
+const resumeDetails = DIRECTORY_SELECTION
+  ? FLOW_PARAMS.get('application_flow') === '1'
+  : FLOW_PARAMS.get('resume') === 'details';
+if (resumeDetails && answers.ageGroup && canChoosePlan(answers.tier)) {
   const tierIndex = activeSteps.findIndex(step => step.key === 'tier');
   if (tierIndex >= 0) current = tierIndex + 1;
 }
@@ -648,9 +668,6 @@ function renderDirectorySelectionSummary() {
   const selectionTitle = document.getElementById('directorySelectionTitle');
   if (selectionTitle) selectionTitle.textContent = DIRECTORY_SELECTION.teacherName + ' 선생님';
 
-  const returnLink = summary.querySelector('[data-directory-return]');
-  if (returnLink) returnLink.href = directoryReturnHref();
-
   const durationPicker = summary.querySelector('#directoryDurationPicker');
   if (durationPicker) {
     durationPicker.hidden = true;
@@ -683,8 +700,6 @@ function renderDirectorySelectionSummary() {
     confirmation.textContent = '이 단계에서는 수업·일정·결제가 확정되지 않아요. 목표 확인 후 선생님의 의사와 일정을 확인해 안내해드려요.';
   }
 
-  const closeLink = document.querySelector('.topbar .icon-btn[href]');
-  if (closeLink) closeLink.href = directoryReturnHref();
 }
 
 renderDirectorySelectionSummary();
@@ -796,6 +811,10 @@ function ensureFirstLessonSelection() {
 
 function renderHistory(){
   updateDirectorySelectionDetails();
+  if (DIRECTORY_SELECTION) {
+    const href = directoryReturnHref();
+    document.querySelectorAll('[data-directory-return], .topbar .icon-btn[href]').forEach(link => { link.href = href; });
+  }
   historyEl.innerHTML = '';
   for (let i = 0; i < current; i++){
     const step = activeSteps[i];
@@ -878,13 +897,10 @@ function checkValid(step){
   if (!step.required) return true;
   if (step.type === 'single') {
     if (!v) return false;
-    if (step.key === 'ageGroup') return !elementaryPolicyViolation();
+    if (step.key === 'ageGroup') return FLOW_AGE_GROUPS.includes(v) && !studentPlanViolation();
     return true;
   }
-  if (step.type === 'tier') {
-    if (!v) return false;
-    return !isElementaryOrYounger(answers.ageGroup) || v === '스탠다드';
-  }
+  if (step.type === 'tier') return canChoosePlan(v);
   if (step.type === 'trialType') {
     if (!v) return false;
     if (v === '무료 체험') {
@@ -982,6 +998,9 @@ function renderStep(){
     title = '플랜 선택';
     sub = '체험할 플랜을 선택해주세요.';
   }
+  if (step.type === 'tier' && requiresStandardPlan(answers.ageGroup)) {
+    sub = '고등학생 이하는 정규 수업과 1회 체험 모두 스탠다드만 신청할 수 있어요.';
+  }
   if (isFreeTrial && step.type === 'duration') {
     title = '무료 체험 수업 안내';
     sub = '이코노미 플랜으로 1시간 동안 진행해드려요.';
@@ -1011,7 +1030,7 @@ if (step.type === 'trialType'){
       inner += '<div class="opt-list" role="group" aria-labelledby="questionTitle">'
         + '<button type="button" class="tier-opt ' + (selectedType === '무료 체험' ? 'selected' : '') + '" data-trial-type="무료 체험" aria-pressed="' + (selectedType === '무료 체험') + '">'
         + '<span class="tier-opt-top"><span class="tier-opt-name">송도 지정장소 무료체험</span><span class="tier-opt-price">무료</span></span>'
-        + '<span class="tier-opt-desc">이코노미 플랜으로 진행 · IGC 또는 트리플스트리트 · 초등학생 이하 이용 불가</span></button>';
+        + '<span class="tier-opt-desc">무료 체험은 종료되었어요.</span></button>';
 
       if (selectedType === '무료 체험') {
         inner += '<div class="trial-place-group">'
@@ -1024,7 +1043,7 @@ if (step.type === 'trialType'){
 
       inner += '<button type="button" class="tier-opt ' + (selectedType === '플랜 선택 체험' ? 'selected' : '') + '" data-trial-type="플랜 선택 체험" aria-pressed="' + (selectedType === '플랜 선택 체험') + '">'
         + '<span class="tier-opt-top"><span class="tier-opt-name">서울 및 송도 지역 희망 장소</span><span class="tier-opt-price">월 수강료 1회분</span></span>'
-        + '<span class="tier-opt-desc">세부 장소는 선생님과 조율 · 초등학생 이하는 Standard만 가능</span></button>';
+        + '<span class="tier-opt-desc">세부 장소는 선생님과 조율 · 고등학생 이하는 Standard만 가능</span></button>';
 
       inner += '</div>';
     } else if (step.type === 'tier'){
@@ -1042,12 +1061,7 @@ if (step.type === 'trialType'){
           + '</div>';
       }
       inner += '<div class="opt-list" role="group" aria-labelledby="questionTitle">';
-      let tierOptions = DIRECTORY_SELECTION && !DIRECTORY_SELECTION.plan
-        ? step.options.filter(option => DIRECTORY_SELECTION.planOptions.includes(option.name))
-        : step.options;
-      if (isElementaryOrYounger(answers.ageGroup)) {
-        tierOptions = tierOptions.filter(option => option.name === '스탠다드');
-      }
+      const tierOptions = step.options.filter(option => canChoosePlan(option.name));
       tierOptions.forEach((opt, idx) => {
         const isSel = answers.tier === opt.name;
         let card = ''
@@ -1081,7 +1095,7 @@ if (step.type === 'trialType'){
         inner += card;
       });
       inner += '</div>';
-      if (!TRIAL_MODE) inner += '<p class="frequency-schedule-help"><span>* 주 3회 이상은 우측 하단 카카오톡 상담 채팅으로 문의해주세요.</span><span>* 초등학생 이하는 스탠다드 요금제만 <span class="keep-phrase">이용할 수 있습니다.</span></span></p>';
+      if (!TRIAL_MODE) inner += '<p class="frequency-schedule-help"><span>* 주 3회 이상은 우측 하단 카카오톡 상담 채팅으로 문의해주세요.</span></p>';
       if (showFrequencyScheduleHelp) {
         inner += '<p class="frequency-schedule-help" id="frequencyScheduleHelp" role="note"><strong>주 2회</strong>는 일주일의 수업 횟수예요. 지금은 첫 번째 수업 시간대만 신청해 주세요. 두 번째 수업 시간은 선생님 확정 시 조율합니다.</p>';
       }
@@ -1213,20 +1227,15 @@ if (step.type === 'trialType'){
       inner += '<button type="button" class="opt ' + (step.type==='multi'?'multi':'') + ' ' + (isSel?'selected':'') + '" data-value="' + opt + '" aria-pressed="' + isSel + '"><span class="opt-dot" aria-hidden="true"></span><span class="opt-label">' + opt + '</span></button>';
     });
     inner += '</div>';
-    if (step.key === 'ageGroup' && isElementaryOrYounger(selected)) {
-      const violation = elementaryPolicyViolation();
-      if (violation) {
-        const message = violation === 'free-trial'
-          ? '무료 체험은 중학생 이상부터 이용할 수 있어요. 초등학생 이하는 Standard 1회 유료 체험을 이용해주세요.'
-          : (TRIAL_MODE
-            ? '초등학생 이하는 Standard 1회 유료 체험만 신청할 수 있어요.'
-            : '초등학생 이하는 Standard 정규 수업만 신청할 수 있어요.');
+    if (step.key === 'ageGroup' && requiresStandardPlan(selected)) {
+      if (studentPlanViolation()) {
         inner += '<div class="student-policy-notice student-policy-notice--blocked" role="alert">'
-          + '<strong>선택하신 수업을 변경해주세요</strong><span>' + message + '</span>'
-          + '<a href="' + elementaryAlternativeHref() + '">' + (TRIAL_MODE ? 'Standard 1회 체험 보기' : 'Standard 선생님 다시 보기') + '</a>'
+          + '<strong>스탠다드 선생님을 다시 선택해주세요</strong>'
+          + '<span>고등학생 이하는 스탠다드만 신청할 수 있어요. 선택한 일정에서 스탠다드 수업 가능 여부를 확인할 수 없어요.</span>'
+          + '<a href="' + escapeApplicationHtml(directoryReturnHref()) + '">' + (TRIAL_MODE ? '스탠다드 1회 체험 보기' : '스탠다드 선생님 보기') + '</a>'
           + '</div>';
       } else {
-        inner += '<div class="student-policy-notice" role="note">초등학생 이하는 Standard 수업만 선택할 수 있어요.</div>';
+        inner += '<div class="student-policy-notice" role="note">고등학생 이하는 정규 수업과 1회 체험 모두 스탠다드만 신청할 수 있어요.</div>';
       }
     }
     if (step.key === 'referral') {
@@ -1430,6 +1439,7 @@ if (step.type === 'trialType'){
     }
     qcardWrap.querySelectorAll('.tier-opt').forEach(el => {
       el.addEventListener('click', () => {
+        if (!canChoosePlan(el.dataset.value)) return;
         const tierChanged = answers.tier !== el.dataset.value;
         if (tierChanged) answers.payment = false;
         if (!DIRECTORY_SELECTION && !TRIAL_MODE && tierChanged) {
@@ -2216,6 +2226,7 @@ async function selectTeacher(teacher) {
 async function startTeacherMatching() {
   if (matchingInProgress || alreadySubmitted) return;
   if (!ensureFirstLessonSelection()) return;
+  if (!ensureApplicationPlan()) return;
   if (answers.tier === '프리미엄') {
     answers.matching_type = 'premium_inquiry';
     await showSuccess();
@@ -2527,7 +2538,7 @@ function compactFirstLessonSummary(options) {
 }
 
 function applicationSummaryMarkup() {
-  const labels={lessonKind:'수업 종류',ageGroup:'나이대',tier:'수업 플랜',duration:'수업 시간',place:'수업 장소',gender:'성별',level:'영어 수준',goals:'학습 목표',schedule:'희망 시작 시간',referral:'알게 된 경로',notes:'문의사항',contact:'신청자'};
+  const labels={lessonKind:'수업 종류',ageGroup:'학습자 나이대',tier:'수업 플랜',duration:'수업 시간',place:'수업 장소',gender:'성별',level:'영어 수준',goals:'학습 목표',schedule:'희망 시작 시간',referral:'알게 된 경로',notes:'문의사항',contact:'신청자'};
   const rows=activeSteps.filter(step=>!['payment','tier','duration','gender','referral'].includes(step.key)).map(step=>{
     if (DIRECTORY_SELECTION && step.type === 'firstlesson') return '';
     const value=step.type === 'firstlesson' ? compactFirstLessonSummary(answers.firstLessonOptions || []) : labelFor(step,answers[step.key]);
@@ -2552,17 +2563,7 @@ function applicationSummaryMarkup() {
 async function showSuccess(){
   if (alreadySubmitted || submissionInProgress) return;
   if (!ensureFirstLessonSelection()) return;
-  if (elementaryPolicyViolation()) {
-    matchingViewActive = false;
-    matchingInProgress = false;
-    const ageStepIndex = activeSteps.findIndex(step => step.key === 'ageGroup');
-    current = ageStepIndex > -1 ? ageStepIndex : 0;
-    document.getElementById('formMain').style.display = 'block';
-    document.getElementById('bottombar').style.display = 'block';
-    document.querySelector('.topbar').style.display = 'block';
-    renderStep();
-    return;
-  }
+  if (!ensureApplicationPlan()) return;
   if (alreadySubmitted || submissionInProgress) return;
   submissionInProgress = true;
   nextBtn.disabled = true;

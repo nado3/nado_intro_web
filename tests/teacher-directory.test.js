@@ -414,7 +414,7 @@ test('directory keeps card details semantic and exposes an accessible dialog tri
   assert.match(script, /class="directory-availability-time/);
   assert.match(script, /data-directory-slot/);
   assert.match(script, /isPaidTrial \? '체험 신청' : '신청하기'/);
-  assert.match(script, /applicationUrl\(teacher, slot, sourceKind, selectedPlan, selectedPlan \? \[\] : regularPlanOptions\)/);
+  assert.match(script, /applicationUrl\(teacher, slot, sourceKind, selectedPlan, regularPlanOptions\)/);
   assert.match(script, /data-availability-toggle/);
   assert.match(script, /availabilityDisplayModel\(availability, 3\)/);
   assert.match(script, /시간대 \$\{display\.extraCount\}개 더보기/);

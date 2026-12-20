@@ -8,7 +8,10 @@
   const params = new URL(location.href).searchParams;
   const paidTrial = params.get('mode') === 'trial' || params.get('finder') === 'trial';
   const applicationFlow = params.get('application_flow') === '1';
-  const requestedPlan = ['economy','standard','premium'].includes(params.get('plan')) ? params.get('plan') : '';
+  const ageGroup = params.get('age_group');
+  const standardOnly = window.NADOTeacherDirectory?.getState().standardOnly;
+  const requestedPlan = standardOnly ? 'standard'
+    : (['economy','standard','premium'].includes(params.get('plan')) ? params.get('plan') : '');
   let paidPlan = requestedPlan;
   let regularPlan = paidTrial ? '' : requestedPlan;
   let selectedRegion = new URL(location.href).searchParams.get('region') || (applicationFlow ? '' : 'Songdo');
@@ -24,6 +27,8 @@
     selection.querySelector('span').textContent = selectedRegion === 'Seoul' ? '서울' : '송도';
     directory.hidden = !selectedRegion;
     const url = new URL(paidTrial ? 'trial.html?lesson_kind=trial&trial_type=paid' : 'apply.html?lesson_kind=regular',location.href);
+    if (ageGroup) url.searchParams.set('age_group', ageGroup);
+    if (!paidTrial && params.get('frequency') === '2') url.searchParams.set('frequency', '2');
     if (paidTrial && paidPlan) url.searchParams.set('plan', paidPlan);
     if (!paidTrial && regularPlan) url.searchParams.set('plan', regularPlan);
     if (['localhost', '127.0.0.1', '::1', 'terminal.local'].includes(location.hostname)) url.searchParams.set('test', '1');
