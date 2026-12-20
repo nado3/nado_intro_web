@@ -287,6 +287,19 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
     "name": "Seohyun Kim",
     "aliases": ["Seohyun", "김서현"],
     "keywords": ["초급/중급", "일상 회화", "발음 연습", "의견 표현"]
+  },
+  "teacher:mariem": {
+    "name": "Mariem",
+    "aliases": ["Meriem", "meriemmaamar12"],
+    "teacherType": "native",
+    "keywords": ["🇺🇸", "초급/중급", "회화 지도 경험", "맞춤형 수업", "영어 자신감 향상"],
+    "languages": ["en"]
+  },
+  "teacher:shinbee": {
+    "name": "Shinbee",
+    "teacherType": "korean",
+    "keywords": ["🇰🇷", "초급/중급", "미국 8년 거주", "편안한 수업", "실생활 영어"],
+    "languages": ["en"]
   }
 };
 window.nadoTeacherProfile = function(teacher) {

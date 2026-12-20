@@ -38,7 +38,9 @@
     '84e54e5e-f7c6-472c-be7b-3a214c835262', // Taylor
     '10260edb-7eeb-480b-9de4-c0b165b1fb19', // Shamika
     '8f59b70e-27c6-4d3b-a75c-7dd906096cea', // Wonik
-    '90c6674c-4c12-47e1-a09c-8015575a87fd'  // Seohyun Kim
+    '90c6674c-4c12-47e1-a09c-8015575a87fd', // Seohyun Kim
+    '8f22333c-98a7-4870-8263-a9cc7d750a94', // Mariem
+    'e8f0dc31-e1d9-4009-8874-f5e4f50801a7'  // Shinbee
   ]);
   const liveFeatured = new Map();
   liveRows.forEach(row => {
