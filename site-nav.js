@@ -4,7 +4,6 @@
   if (!navToggle || !navLinks || navToggle.dataset.siteNavReady === 'true') return;
 
   navToggle.dataset.siteNavReady = 'true';
-  navToggle.setAttribute('aria-expanded', 'false');
 
   if (!navLinks.querySelector('.nav-member-login')) {
     const loginItem = document.createElement('li');
@@ -13,18 +12,22 @@
     navLinks.insertBefore(loginItem, trialItem || navLinks.lastElementChild);
   }
 
-  const closeMenu = () => {
-    navLinks.classList.remove('mobile-open');
-    navLinks.closest('.site-nav')?.classList.remove('menu-open');
-    navToggle.textContent = '☰';
-    navToggle.setAttribute('aria-expanded', 'false');
-  };
-
-  navToggle.addEventListener('click', () => {
-    const isOpen = navLinks.classList.toggle('mobile-open');
+  const setMenuOpen = isOpen => {
+    navLinks.classList.toggle('mobile-open', isOpen);
     navLinks.closest('.site-nav')?.classList.toggle('menu-open', isOpen);
     navToggle.textContent = isOpen ? '✕' : '☰';
     navToggle.setAttribute('aria-expanded', String(isOpen));
+    navToggle.setAttribute('aria-label', isOpen ? '메뉴 닫기' : '메뉴 열기');
+  };
+  const closeMenu = () => setMenuOpen(false);
+  closeMenu();
+  navToggle.addEventListener('click', () => setMenuOpen(!navLinks.classList.contains('mobile-open')));
+  navLinks.addEventListener('nado:close-menu', closeMenu);
+  navLinks.closest('.site-nav')?.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !navLinks.classList.contains('mobile-open')) return;
+    event.preventDefault();
+    closeMenu();
+    navToggle.focus();
   });
 
   navLinks.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));

@@ -73,9 +73,7 @@
       if (new URL(location.href).searchParams.get('test')==='1') url.searchParams.set('test','1');
       link.href=url.href;
     });
-    document.getElementById('navLinks')?.classList.remove('mobile-open');
-    const menu = document.getElementById('navToggle');
-    if (menu) { menu.textContent = '☰'; menu.setAttribute('aria-expanded', 'false'); }
+    document.getElementById('navLinks')?.dispatchEvent(new Event('nado:close-menu'));
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
     window.requestAnimationFrame(() => firstChoice?.focus());

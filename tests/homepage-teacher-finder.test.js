@@ -127,3 +127,49 @@ test('local previews keep analytics and manual submissions out of production', (
   assert.match(controller, /\['localhost', '127\.0\.0\.1', '::1', 'terminal\.local'\]/);
   assert.match(controller, /url\.searchParams\.set\('test', '1'\)/);
 });
+
+test('mobile menu reports its visible action and returns focus on Escape', () => {
+  const vm = require('node:vm');
+  const attributes = {};
+  const handlers = {};
+  const classes = new Set();
+  let focused = false;
+  const toggle = {
+    dataset: {},
+    setAttribute(name, value) { attributes[name] = value; },
+    addEventListener(name, fn) { handlers[name] = fn; },
+    focus() { focused = true; }
+  };
+  const links = {
+    querySelector() { return {}; },
+    querySelectorAll() { return []; },
+    closest() { return this; },
+    addEventListener(name, fn) { handlers[name] = fn; },
+    classList: {
+      toggle(name, open) { if (open) classes.add(name); else classes.delete(name); },
+      contains(name) { return classes.has(name); }
+    }
+  };
+  const document = { getElementById: id => ({ navToggle: toggle, navLinks: links })[id] };
+  vm.runInNewContext(siteNav.split('\n\n(() => {')[0], { document });
+  const check = open => {
+    assert.equal(attributes['aria-expanded'], String(open));
+    assert.equal(attributes['aria-label'], open ? '메뉴 닫기' : '메뉴 열기');
+    assert.equal(toggle.textContent, open ? '✕' : '☰');
+    assert.equal(classes.has('menu-open'), open);
+    assert.equal(classes.has('mobile-open'), open);
+  };
+  check(false);
+  handlers.click();
+  check(true);
+  handlers.keydown({ key: 'Escape', preventDefault() {} });
+  check(false);
+  assert.equal(focused, true);
+  handlers.click();
+  handlers['nado:close-menu']();
+  check(false);
+  assert.match(chooser, /dispatchEvent\(new Event\('nado:close-menu'\)\)/);
+  for (const page of ['index', 'teachers', 'story', 'terms', 'how', 'privacy', 'faq']) {
+    assert.match(read(page + '.html'), /id="navToggle"[^>]*aria-controls="navLinks"/);
+  }
+});
