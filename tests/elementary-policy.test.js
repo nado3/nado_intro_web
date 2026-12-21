@@ -75,6 +75,23 @@ test('the form asks for learner age before plan and preserves all adult choices'
 });
 
 for (const mode of ['regular', 'trial']) {
+  test(mode + ' fixed-plan links only offer the confirmed plan when no list is provided', () => {
+    for (const [plan, label] of [['economy', '이코노미'], ['standard', '스탠다드'], ['premium', '프리미엄']]) {
+      const params = direct(mode, { plan });
+      params.delete('plan_options');
+      for (const age of ['20대', ...ages]) {
+        params.set('age_group', age);
+        const app = initialize(mode, params);
+        const allowed = age === '20대' || plan === 'standard';
+        assert.equal(app.choices(), allowed ? label : '');
+        assert.equal(app.run('studentPlanViolation()'), !allowed);
+      }
+      params.set('age_group', '20대');
+      params.set('plan_options', 'economy,standard,premium');
+      assert.equal(initialize(mode, params).choices(), '이코노미,스탠다드,프리미엄');
+    }
+  });
+
   test(mode + ' requires a valid age and plan for resuming recommendation details', () => {
     for (const age_group of [...ages, '초등학생', '', 'unknown']) {
       for (const plan of plans) {

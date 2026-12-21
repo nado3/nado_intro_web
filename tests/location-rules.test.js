@@ -15,11 +15,61 @@ test('general lesson pages use the unified service-area wording', () => {
   }
 });
 
-test('free trial remains limited to IGC or Triple Street', () => {
-  const script = read('script.js');
-  assert.match(script, /\['IGC 인천글로벌캠퍼스', '송도 트리플스트리트'\]/);
-  assert.match(script, /무료 체험은 아래 두 곳 중에서 진행됩니다/);
-  assert.match(read('faq.html'), /Economy 방식의 1시간 무료 체험/);
+// Run the real form renderer with inert DOM nodes. No network or submissions.
+function application(mode) {
+  const location = new URL(mode === 'trial' ? 'https://hellonado.com/trial.html' : 'https://hellonado.com/apply.html');
+  const node = () => ({
+    style: {}, dataset: {}, children: [], classList: { toggle() {} },
+    addEventListener() {}, setAttribute() {}, append() {}, appendChild() {},
+    querySelector: () => null, querySelectorAll: () => []
+  });
+  const elements = new Map();
+  const tierButtons = new Map();
+  const cards = node();
+  cards.querySelectorAll = selector => {
+    if (selector !== '.tier-opt') return [];
+    const values = [...cards.innerHTML.matchAll(/class="tier-opt [^"]*" data-value="([^"]+)"/g)];
+    return values.map(([, value]) => {
+      if (!tierButtons.has(value)) tierButtons.set(value, {
+        dataset: { value }, focus() {}, addEventListener(name, handler) { this[name] = handler; }
+      });
+      return tierButtons.get(value);
+    });
+  };
+  elements.set('qcardWrap', cards);
+  const document = {
+    ...node(), body: { dataset: { mode } }, createElement: node,
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, node());
+      return elements.get(id);
+    }
+  };
+  const context = vm.createContext({ document, location, window: { location }, URL, URLSearchParams });
+  const run = code => vm.runInContext(code, context);
+  run(read('script.js'));
+  run(read('js/application-integrity-fix.js'));
+  return {
+    run,
+    chooseTier(value) { tierButtons.get(value).click(); },
+    show(key) {
+      context.stepKey = key;
+      run('current = activeSteps.findIndex(step => step.key === stepKey); renderStep()');
+      return document.getElementById('qcardWrap').innerHTML;
+    }
+  };
+}
+
+test('paid trials offer Seoul and Songdo without the regular-only discount', () => {
+  const trial = application('trial');
+  const place = trial.show('place');
+  assert.match(place, /data-value="서울 원하는 장소"/);
+  assert.match(place, /data-value="송도 원하는 장소"/);
+  assert.doesNotMatch(place, /송도 할인 장소|1만원 할인|무료 체험/);
+  assert.match(application('regular').show('place'), /data-value="송도 할인 장소"/);
+  const faq = read('faq.html');
+  assert.match(faq, /체험수업은 서울 또는 송도에서[^<]*1회 유료/);
+  assert.match(faq, /고등학생 이하는 Standard 1회 체험\(1시간 45,000원\)만/);
+  assert.doesNotMatch(faq, /무료 체험/);
 });
 
 test('Songdo discount is fixed at 10,000 won for every regular plan', () => {
@@ -83,22 +133,35 @@ test('hero keeps the original introduction', () => {
   assert.match(html, />나도에서 미국 대학생과 만나 영어로 대화해보세요\.</);
 });
 
-test('application plans show customized Standard copy and Premium help', () => {
-  const script = read('script.js');
+test('the homepage and application agree on custom Standard lessons and adult Premium consultations', () => {
   const index = read('index.html');
-  const preferenceScript = read('js/manual-teacher-preference.js');
-  const integrityScript = read('js/application-integrity-fix.js');
-  assert.match(script, /나도 최우수 선생님과 함께 비즈니스·전문 목표에 집중하세요/);
-  assert.match(script, /premium-plan-help/);
-  assert.match(script, /부담 없이 시작/);
-  assert.match(script, /내 목표와 수준에 맞춘 체계적인 수업을 경험하세요/);
-  assert.match(index, /나도가 제공하는 기본 커리큘럼 중 나의 목적과 맞는 자료로 진행/);
-  assert.match(index, /선생님이 자료와 수업 흐름을 개별적으로 준비/);
-  assert.match(index, /선생님의 진행 의사와 일정을 확인한 후 확정/);
-  assert.match(script, /step\.key === 'goals' && answers\.tier !== '프리미엄'/);
-  assert.match(script, /filter\(opt => opt !== '비즈니스'\)/);
-  assert.match(script, /answers\.tier !== '프리미엄'[\s\S]*?answers\.goals = answers\.goals\.filter/);
-  assert.match(integrityScript, /answers\.tier !== '프리미엄'/);
+  const app = application('regular');
+  app.run("answers.ageGroup = '30대'");
+  const options = app.show('tier');
+  for (const page of [index, options]) {
+    assert.match(page, /나도 제공 커리큘럼 내에서 진행/);
+    assert.match(page, /선생님이 자료와 수업 흐름을 개별적으로 추가 준비/);
+    assert.match(page, /선생님의 진행 의사와 일정을 확인한 후 확정/);
+  }
+  assert.match(options, /aria-controls="premiumPlanHelp"/);
+  assert.match(options, /id="premiumPlanHelp"[^>]*hidden>최우수 선생님/);
+  for (const tier of ['이코노미', '스탠다드', '프리미엄']) {
+    app.run(`answers.tier = '${tier}'; answers.goals = ['비즈니스']`);
+    assert.equal(app.show('goals').includes('data-value="비즈니스"'), tier === '프리미엄');
+    assert.equal(app.run('checkValid(activeSteps[current])'), tier === '프리미엄');
+  }
+  const inquiry = app.show('payment');
+  assert.match(inquiry, /Premium 상담 절차를 확인했습니다/);
+  assert.doesNotMatch(inquiry, /application-payment-amount/);
+  assert.equal(app.run('nextBtn.textContent'), '상담 요청하기');
+  app.show('tier');
+  app.chooseTier('스탠다드');
+  assert.equal(app.run('answers.tier'), '스탠다드');
+  assert.equal(app.run('answers.goals.length'), 0);
+  app.run("answers.ageGroup = '중고등학생'; applyStudentAgePolicy()");
+  const youthOptions = app.show('tier');
+  assert.match(youthOptions, /data-value="스탠다드"/);
+  assert.doesNotMatch(youthOptions, /data-value="(?:이코노미|프리미엄)"/);
 });
 
 test('root structured data lists Seoul and Songdo coverage', () => {

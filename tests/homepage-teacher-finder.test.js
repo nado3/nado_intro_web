@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -84,15 +85,49 @@ test('teacher page owns the finder controls, region picker, directory, and profi
   assert.ok(teachersPage.indexOf('teacherRegionPicker') < teachersPage.indexOf('teacherDirectoryGrid'));
 });
 
-test('lesson questions belong to the application before age, not the teacher finder', () => {
+function openApplication(path) {
+  const location = new URL(path, 'https://hellonado.com/');
+  const page = read(location.pathname.slice(1));
+  assert.match(page, /<script src="script\.js(?:\?[^"]*)?"/);
+  const body = page.match(/<body\b[^>]*>/)[0];
+  const mode = body.match(/data-mode="([^"]+)"/)?.[1];
+  const script = read('script.js');
+  const context = vm.createContext({
+    URL, URLSearchParams, location, window: { location }, document: { body: { dataset: { mode } } }
+  });
+  const run = code => vm.runInContext(code, context);
+  run(script.slice(0, script.indexOf('const ANALYTICS_FORM_ID')));
+  return run;
+}
+
+test('the entry page selects the lesson kind and both forms start with the learner age', () => {
   assert.doesNotMatch(teachersPage, /id="finderModePicker"|id="trialLessonPanel"/);
-  assert.match(read('script.js'), /key:'lessonKind',type:'single'/);
-  assert.match(read('script.js'), /\.\.\.buildLessonSteps\(\)/);
+  for (const [path, trial] of [['apply.html', false], ['trial.html?lesson_kind=trial', true]]) {
+    const run = openApplication(path);
+    assert.equal(run('answers.lessonKind'), trial ? '체험 수업' : '정규 수업');
+    const steps = Array.from(run('activeSteps.map(step => step.key)'));
+    assert.deepEqual(steps.slice(0, 2), ['ageGroup', 'tier']);
+    assert.ok(!steps.includes('lessonKind') && !steps.includes('trialType'));
+    assert.equal(steps.includes('duration'), !trial);
+    assert.equal(run('answers.frequency'), trial ? '체험 1회' : '주 1회');
+  }
 });
-test('free and paid trial applications remain supported', () => {
-  assert.match(read('script.js'), /trial_type','paid'/);
-  assert.match(read('script.js'), /trial_type','free'/);
-  assert.match(read('script.js'), /isTrialDirectoryAreaValue\(DIRECTORY_SELECTION.area\)/);
+test('even legacy free trial links lead to a paid one-hour trial on both matching paths', () => {
+  for (const query of ['', '?trial_type=free', '?trial_type=paid']) {
+    const run = openApplication('trial.html' + query);
+    assert.equal(run('answers.trialType'), '플랜 선택 체험');
+    assert.equal(run('durationLabel(answers.duration.index)'), '1시간');
+    assert.equal(run('canChooseTwoHours()'), false);
+    run("answers.ageGroup = '중고등학생'; answers.tier = '스탠다드'");
+    for (const [method, path] of [['teacherSelectionUrl', '/teachers.html'], ['recommendedApplicationUrl', '/trial.html']]) {
+      const target = new URL(run(method + '()'));
+      assert.equal(target.pathname, path);
+      assert.equal(target.searchParams.get('lesson_kind'), 'trial');
+      assert.equal(target.searchParams.get('trial_type'), 'paid');
+      assert.equal(target.searchParams.get('age_group'), '중고등학생');
+      assert.equal(target.searchParams.get('plan'), 'standard');
+    }
+  }
 });
 test('the teacher page offers a single region change button', () => {
   assert.match(teachersPage, /id="finderChange"/);
@@ -129,7 +164,6 @@ test('local previews keep analytics and manual submissions out of production', (
 });
 
 test('mobile menu reports its visible action and returns focus on Escape', () => {
-  const vm = require('node:vm');
   const attributes = {};
   const handlers = {};
   const classes = new Set();

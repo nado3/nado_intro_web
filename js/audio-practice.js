@@ -1,6 +1,7 @@
 (() => {
   const api = window.NadoMember;
-  if (!api?.client) return;
+  // The portal may have already replaced its content for a suspended account.
+  if (!api?.client || !document.getElementById("practiceAppPanel")) return;
 
   const $ = (id) => document.getElementById(id);
   const MAX_BYTES = 5 * 1024 * 1024;
@@ -66,8 +67,7 @@
     if (message.includes("voice and ai consent required")) return "음성 및 AI 처리 동의가 필요합니다.";
     if (message.includes("active regular assignment required")) return "현재 활성 정규 수업 배정이 없어 AI 연습을 이용할 수 없습니다.";
     if (message.includes("not included in the current plan")) return "이 커리큘럼은 현재 플랜에 포함되지 않습니다.";
-    if (message.includes("function") && message.includes("does not exist")) return "Phase 1 Supabase SQL이 아직 적용되지 않았습니다.";
-    return error?.message || fallback;
+    return fallback;
   }
 
   function formatTime(seconds, limit = Number(state.access?.max_recording_seconds || 60)) {
@@ -176,6 +176,7 @@
   }
 
   function selectModule(id, parent = null) {
+    if (!hasConsent() || !state.assignment) return;
     const item = moduleById(id);
     if (!item) return;
     if (planRank(state.access?.plan) < planRank(item.min_plan)) {
@@ -230,6 +231,7 @@
     $("stopRecording").classList.toggle("hidden", mode !== "recording" && mode !== "paused");
     $("pauseRecording").textContent = mode === "paused" ? "계속 녹음" : "일시정지";
     $("recordingDot").classList.toggle("active", mode === "recording");
+    $("recordingLimitHint").textContent = mode === "recording" ? "녹음 중" : mode === "paused" ? "일시정지" : "녹음 준비";
   }
 
   function stopStream() {
@@ -401,7 +403,7 @@
       ${comparison.comparison_ko ? `<div class="practice-comparison"><strong>이전 시도와 비교</strong><p>${api.escapeHtml(comparison.comparison_ko)}</p>${listMarkup(comparison.improved_points_ko, "")}</div>` : ""}
       <p class="ai-disclaimer">전사 텍스트를 바탕으로 한 학습 보조 피드백이며 발음 점수나 공식 수준 평가가 아닙니다.</p></details>` : ""}
       ${item.status === "processing" ? '<div class="empty-box compact">AI가 전사와 피드백을 만들고 있어요. 잠시 후 새로고침해주세요.</div>' : ""}
-      ${["failed", "uploaded"].includes(item.status) ? `<div class="audio-error"><span>${api.escapeHtml(item.status === "failed" ? (item.ai_error || "AI 처리 오류가 발생했습니다.") : "분석이 아직 시작되지 않았습니다.")}</span><button class="member-button secondary" data-reprocess-audio="${api.escapeHtml(item.id)}" type="button">AI 재분석</button></div>` : ""}
+      ${hasConsent() && ["failed", "uploaded"].includes(item.status) ? `<div class="audio-error"><span>${api.escapeHtml(item.status === "failed" ? (item.ai_error || "AI 처리 오류가 발생했습니다.") : "분석이 아직 시작되지 않았습니다.")}</span><button class="member-button secondary" data-reprocess-audio="${api.escapeHtml(item.id)}" type="button">AI 재분석</button></div>` : ""}
       ${item.teacher_feedback ? `<div class="teacher-feedback"><strong>선생님 피드백</strong><p>${api.escapeHtml(item.teacher_feedback)}</p><span>${api.escapeHtml(api.formatDateTime(item.feedback_at))}</span></div>` : ""}
       ${quizMarkup(module, item)}
     </article>`;
@@ -438,15 +440,19 @@
     const order = { starter: 1, basic: 2, intermediate: 3 };
     state.modules = (modules.data || []).sort((a, b) => (order[a.level] - order[b.level]) || Number(a.sort_order || 0) - Number(b.sort_order || 0) || a.title_ko.localeCompare(b.title_ko, "ko"));
     state.progress = progress.data || [];
-    renderCategoryFilter();
-    renderModules();
   }
 
   async function loadNotifications() {
-    const { data, error } = await api.client.from("portal_notifications").select("*").order("created_at", { ascending: false }).limit(20);
-    if (error) throw error;
-    state.notifications = data || [];
-    renderNotifications();
+    const list = $("studentNotificationList");
+    if (!list) return;
+    try {
+      const { data, error } = await api.client.from("portal_notifications").select("*").order("created_at", { ascending: false }).limit(20);
+      if (error) throw error;
+      state.notifications = data || [];
+      renderNotifications();
+    } catch {
+      list.innerHTML = '<div class="empty-box">알림을 불러오지 못했습니다. 잠시 후 다시 확인해주세요.</div>';
+    }
   }
 
   async function loadSubmissions() {
@@ -462,10 +468,22 @@
     renderSubmissions();
   }
 
+  function hasConsent() {
+    const consent = state.consent;
+    return Boolean(consent?.voice_ai_consent && !consent.withdrawn_at
+      && (!consent.is_under_14 || consent.guardian_consent_confirmed));
+  }
+
   async function refreshPracticeData() {
+    if (!state.assignment) return;
+    if (!hasConsent()) {
+      await Promise.all([loadSubmissions(), loadNotifications()]);
+      return;
+    }
     await Promise.all([loadAccess(), loadModulesAndProgress(), loadSubmissions(), loadNotifications()]);
-    // Records depend on both module metadata and current plan access.
-    // Re-render after all parallel queries, regardless of their completion order.
+    // A faster curriculum response must never render a temporary Economy plan.
+    renderCategoryFilter();
+    renderModules();
     renderSubmissions();
     renderSelectedModule();
   }
@@ -474,8 +492,9 @@
     state.auth = await api.requireRole(["student"]);
     if (!state.auth) return;
     const userId = state.auth.session.user.id;
-    const { data: student, error: studentError } = await api.client.from("student_records").select("*").eq("auth_user_id", userId).maybeSingle();
+    const { data: student, error: studentError } = await api.client.from("student_records").select("id,status").eq("auth_user_id", userId).maybeSingle();
     if (studentError || !student) throw studentError || new Error("학생 정보를 찾지 못했습니다.");
+    if (student.status && student.status !== "active") throw new Error("학생 계정 상태를 확인해주세요.");
     state.student = student;
 
     const [assignmentResult, consentResult] = await Promise.all([
@@ -498,38 +517,51 @@
       $("audioConsentPanel").classList.add("hidden");
       $("practiceAppPanel").classList.add("hidden");
       $("studentAudioList").innerHTML = '<div class="empty-box">활성 정규 수업 배정이 확인되지 않아 AI 연습을 시작할 수 없습니다. NADO 운영팀에 문의해주세요.</div>';
+      await loadNotifications();
       return;
     }
 
-    const consented = Boolean(state.consent?.voice_ai_consent && !state.consent?.withdrawn_at && (!state.consent?.is_under_14 || state.consent?.guardian_consent_confirmed));
+    const consented = hasConsent();
     $("audioConsentPanel").classList.toggle("hidden", consented);
     $("practiceAppPanel").classList.toggle("hidden", !consented);
 
-    await Promise.all([loadAccess(), loadModulesAndProgress(), loadSubmissions(), loadNotifications()]);
-    renderSubmissions();
+    $("refreshAudioList").disabled = false;
+    await refreshPracticeData();
+    if (consented) openRequestedModule();
+  }
+
+  function openRequestedModule() {
     const requestedModule = new URLSearchParams(location.search).get("module");
     if (requestedModule && state.modules.some((m) => m.id === requestedModule)) selectModule(requestedModule);
   }
 
   async function saveConsent() {
+    if (!state.assignment || hasConsent()) return;
     if (!$("audioConsentCheck").checked) return api.toast("음성 및 AI 처리 동의를 확인해주세요.", true);
     const ageGroup = $("audioAgeGroup").value;
     if (!ageGroup) return api.toast("학생 연령을 선택해주세요.", true);
     if (ageGroup === "under14" && !$("guardianConsentCheck").checked) return api.toast("만 14세 미만 학생은 법정대리인 동의 확인이 필요합니다.", true);
     const button = $("saveAudioConsent");
     button.disabled = true;
-    const { data, error } = await api.client.rpc("save_audio_consent", {
-      student_under_14: ageGroup === "under14",
-      guardian_confirmed: $("guardianConsentCheck").checked,
-    });
-    button.disabled = false;
-    if (error) return api.toast("동의 내용을 저장하지 못했습니다.", true);
-    state.consent = data;
+    try {
+      const { data, error } = await api.client.rpc("save_audio_consent", {
+        student_under_14: ageGroup === "under14",
+        guardian_confirmed: $("guardianConsentCheck").checked,
+      });
+      if (error) throw error;
+      state.consent = data;
+      if (!hasConsent()) return api.toast("저장한 동의 내용을 다시 확인해주세요.", true);
+    } catch {
+      return api.toast("동의 내용을 저장하지 못했습니다.", true);
+    } finally {
+      button.disabled = false;
+    }
     $("audioConsentPanel").classList.add("hidden");
     $("practiceAppPanel").classList.remove("hidden");
     try {
       await refreshPracticeData();
       api.toast("동의가 저장되었습니다. 이제 커리큘럼을 선택해 연습할 수 있어요.");
+      openRequestedModule();
     } catch (loadError) {
       api.toast(friendlyError(loadError, "AI 연습 정보를 불러오지 못했습니다."), true);
     }
@@ -607,6 +639,7 @@
   }
 
   async function reprocessAudio(id) {
+    if (!hasConsent() || !state.assignment) return;
     api.toast("AI 분석을 다시 시작합니다.");
     const { data, error } = await api.client.functions.invoke("process-audio", { body: { submission_id: id } });
     if (error || data?.error) api.toast(data?.error || "다시 분석하지 못했습니다.", true);
@@ -687,7 +720,8 @@
     if (!row) return;
     const item = state.notifications.find((entry) => entry.id === row.dataset.notificationId);
     if (item && !item.read_at) {
-      await api.client.rpc("mark_portal_notification_read", { target_notification_id: item.id });
+      const { error } = await api.client.rpc("mark_portal_notification_read", { target_notification_id: item.id });
+      if (error) return api.toast("알림을 읽음으로 표시하지 못했습니다.", true);
       item.read_at = new Date().toISOString();
       renderNotifications();
     }
@@ -700,8 +734,15 @@
   });
 
   initialize().catch((error) => {
-    $("audioConsentPanel").classList.add("hidden");
-    $("practiceAppPanel").classList.add("hidden");
-    $("studentAudioList").innerHTML = `<div class="empty-box">${api.escapeHtml(friendlyError(error, "AI 말하기 연습을 불러오지 못했습니다."))}<br>Phase 1 SQL과 Edge Function 배포 여부를 확인해주세요.</div>`;
+    const list = $("studentAudioList");
+    if (!list) return;
+    if (!state.assignment) {
+      $("audioConsentPanel").classList.add("hidden");
+      $("practiceAppPanel").classList.add("hidden");
+      renderNotifications();
+    }
+    const message = friendlyError(error, "AI 말하기 연습을 불러오지 못했습니다. 잠시 후 새로고침해주세요.");
+    list.innerHTML = `<div class="empty-box">${api.escapeHtml(message)}</div>`;
+    $("practiceModuleGrid").innerHTML = list.innerHTML;
   });
 })();

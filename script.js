@@ -524,7 +524,7 @@ function canChoosePlan(tier) {
   if (!DIRECTORY_SELECTION) return true;
   if (DIRECTORY_SELECTION.planOptions.length) return DIRECTORY_SELECTION.planOptions.includes(tier);
   // A legacy fixed-plan link does not confirm any other teacher capabilities.
-  return !standardOnly || DIRECTORY_SELECTION.plan === tier;
+  return DIRECTORY_SELECTION.plan === tier;
 }
 
 function studentPlanViolation() {
