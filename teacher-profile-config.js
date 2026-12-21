@@ -277,7 +277,7 @@ window.NADO_TEACHER_PROFILE_CONFIG = {
     "name": "Mariem",
     "aliases": ["Meriem"],
     "teacherType": "native",
-    "keywords": ["🇺🇸", "초급/중급", "회화 지도 경험", "맞춤형 수업", "영어 자신감 향상"],
+    "keywords": ["🇹🇳", "초급/중급", "회화 지도 경험", "맞춤형 수업", "영어 자신감 향상"],
     "languages": ["en"]
   },
   "teacher:shinbee": {
@@ -305,6 +305,7 @@ window.nadoTeacherProfile = function(teacher) {
 (function () {
   const flags = Object.freeze({
     '🇺🇸': {label:'미국', file:'1f1fa-1f1f8.svg'},
+    '🇹🇳': {label:'튀니지', file:'1f1f9-1f1f3.svg'},
     '🇰🇷': {label:'한국', file:'1f1f0-1f1f7.svg'},
     '🇮🇳': {label:'인도', file:'1f1ee-1f1f3.svg'},
     '🇷🇺': {label:'러시아', file:'1f1f7-1f1fa.svg'}
